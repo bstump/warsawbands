@@ -1,0 +1,94 @@
+---
+import Layout from '../layouts/Layout.astro';
+import EventTicket from '../components/EventTicket.astro';
+import SponsorTiers from '../components/SponsorTiers.astro';
+import { getPage, listPages, listEvents, listSponsors, getSetting, DEFAULT_HOME, today } from '../lib/db';
+import { fmtLong, fmtTime, daysUntil, excerpt } from '../lib/format';
+
+const [home, homePage, about, upcoming, tiers] = await Promise.all([
+  getSetting('home', DEFAULT_HOME), getPage('system', 'home'), listPages('about'),
+  listEvents({ when: 'upcoming', limit: 5 }), listSponsors(),
+]);
+const next = upcoming[0];
+const days = next ? Math.max(0, daysUntil(next.date, today())) : 0;
+const ensembles = about.filter((p) => p.slug !== 'band-boosters');
+const words = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
+const ensWord = words[ensembles.length] ?? String(ensembles.length);
+const boosters = about.find((p) => p.slug === 'band-boosters');
+---
+<Layout active="home" editUrl="/admin/settings" image={homePage?.hero_image}>
+  <section class="hero">
+    <canvas id="drill" aria-label="Animated drill chart: 86 marchers moving into formations that spell Warsaw Bands" role="img"></canvas>
+    <div class="hud" aria-hidden="true"><span>SET <b id="hudSet">01</b>/03</span><span>CT <b id="hudCt">16</b>/16</span><span>86 MARCHERS</span></div>
+    <div class="wrap hero-copy">
+      <p class="eyebrow">{home.eyebrow}</p>
+      <h1>{home.headline}</h1>
+      {homePage?.summary && <p class="hero-sub">{homePage.summary}</p>}
+      <div class="cta"><a class="btn btn-primary" href="/events">View events</a><a class="btn btn-ghost" href="/contact">Contact us</a></div>
+    </div>
+  </section>
+
+  {home.highlights.length > 0 && (
+    <div class="wrap"><div class="hl">{home.highlights.map((h) => <div><h3>{h.title}</h3><p>{h.body}</p></div>)}</div></div>
+  )}
+
+  <section class="sec wrap">
+    <div class="sec-head"><div><p class="kicker">Upcoming events</p><h2>Next <em>up</em></h2></div><a class="more" href="/events">View all events →</a></div>
+    {next ? (
+      <div class="board">
+        <div class="score">
+          <div class="score-top"><span>WARSAW BANDS</span>{next.page_title && <span>● {next.page_title.toUpperCase()}</span>}</div>
+          <div class="digits"><b>{String(days).padStart(2, '0')}</b><span>{days === 1 ? 'day' : 'days'}<br />to go</span></div>
+          <div><h3><a href={`/events/${next.slug}`}>{next.title}</a></h3><p>{fmtLong(next.date)} · {fmtTime(next.time, next.time_tbd)}<br />{next.location || `${next.city}, ${next.state}`}</p></div>
+          <div class="cta"><a class="btn btn-primary" href={`/events/${next.slug}.ics`}>Add to calendar</a><a class="btn btn-ghost" href={`/events/${next.slug}`}>Details</a></div>
+        </div>
+        {upcoming.length > 1 ? <ul class="tickets">{upcoming.slice(1).map((e) => <EventTicket event={e} />)}</ul> : <p class="empty">{home.events_sub}</p>}
+      </div>
+    ) : <p class="empty">No upcoming events right now. Check back soon!</p>}
+  </section>
+
+  <section class="sec wrap">
+    <div class="sec-head"><div><p class="kicker">About our programs</p><h2>{ensWord} ensembles.<br /><em>One band.</em></h2></div></div>
+    <div class="ens">
+      {ensembles.map((p) => (
+        <a class="ens-card" href={`/about/${p.slug}`}>
+          <figure class:list={['slot', { 'has-img': !!p.hero_image }]} style="aspect-ratio:16/10">{p.hero_image && <img src={p.hero_image} alt="" loading="lazy" />}</figure>
+          <div class="ens-body">
+            {p.summary && <span class="season">{p.summary}</span>}
+            <h3>{p.title}</h3>
+            <p>{excerpt(p.body, 120)}</p>
+            <span class="go">Learn more →</span>
+          </div>
+        </a>
+      ))}
+    </div>
+  </section>
+
+  <section class="sec wrap">
+    <div class="join">
+      <div class="join-main"><h3>{home.join_title}</h3><p>{home.join_body}</p><a class="btn btn-primary" href="/contact">Get in touch</a></div>
+      {boosters && (
+        <a class="tile" href={`/about/${boosters.slug}`}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.6 3-5.6 6-5.6s5.4 2 6 5.6"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14.6c2.6.2 4.4 2 5 5.4"/></svg>
+          <h3>{boosters.title}</h3><p>{excerpt(boosters.body, 110)}</p><span class="more">Meet the Boosters →</span>
+        </a>
+      )}
+      <a class="tile" href="/volunteers">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 21s-7-4.4-9.3-9A5.3 5.3 0 0112 6.6 5.3 5.3 0 0121.3 12C19 16.6 12 21 12 21z"/></svg>
+        <h3>Volunteer</h3><p>Pit crew, uniforms, food, transportation, and chaperones.</p><span class="more">Your marching orders →</span>
+      </a>
+    </div>
+  </section>
+
+  {tiers.length > 0 && (
+    <section class="sec wrap">
+      <div class="sec-head"><div><p class="kicker">Our sponsors</p><h2>Thank <em>you</em></h2></div><a class="more" href="/sponsors">All sponsors →</a></div>
+      <SponsorTiers tiers={tiers} />
+    </section>
+  )}
+</Layout>
+
+<script>
+  import { Drill } from '../scripts/drill';
+  Drill.start();
+</script>

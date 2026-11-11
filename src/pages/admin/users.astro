@@ -1,0 +1,86 @@
+---
+import AdminLayout from '../../admin/AdminLayout.astro';
+import { listUsers, createUser, deleteUser, setPassword, getPasswordHash } from '../../lib/admin-db';
+import { passwordProblem, verifyPassword } from '../../lib/auth';
+import { setFlash, str, int, isEmail } from '../../admin/util';
+
+const me = Astro.locals.user!;
+let error = '';
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const action = str(fd, 'action');
+  if (action === 'add') {
+    const email = str(fd, 'email'), pw = String(fd.get('password') ?? '');
+    if (!isEmail(email)) error = 'Enter a valid email address.';
+    else if (passwordProblem(pw)) error = passwordProblem(pw)!;
+    else {
+      try { await createUser(email, str(fd, 'name'), pw); setFlash(Astro.cookies, `Added ${email}. Send them the temporary password and ask them to change it.`); return Astro.redirect('/admin/users'); }
+      catch { error = 'Someone with that email already has an account.'; }
+    }
+  } else if (action === 'delete') {
+    const id = int(fd, 'id');
+    if (id === me.id) error = 'You can’t delete your own account.';
+    else { await deleteUser(id); setFlash(Astro.cookies, 'Account removed.'); return Astro.redirect('/admin/users'); }
+  } else if (action === 'reset') {
+    const pw = String(fd.get('password') ?? '');
+    if (passwordProblem(pw)) error = passwordProblem(pw)!;
+    else { await setPassword(int(fd, 'id'), pw); setFlash(Astro.cookies, 'Password updated. Send them the new temporary password.'); return Astro.redirect('/admin/users'); }
+  } else if (action === 'password') {
+    const cur = String(fd.get('current') ?? ''), pw = String(fd.get('password') ?? '');
+    if (!(await verifyPassword(cur, await getPasswordHash(me.id)))) error = 'Your current password isn’t right.';
+    else if (passwordProblem(pw)) error = passwordProblem(pw)!;
+    else if (pw !== String(fd.get('confirm') ?? '')) error = 'The two new passwords don’t match.';
+    else { await setPassword(me.id, pw); setFlash(Astro.cookies, 'Your password was changed.'); return Astro.redirect('/admin/users'); }
+  }
+}
+const users = await listUsers();
+---
+<AdminLayout title="Users" active="users">
+  <div class="head"><div><h1>Users</h1><p class="lede">Everyone listed here can sign in and edit the whole site.</p></div></div>
+  {error && <div class="flash error" role="alert">{error}</div>}
+
+  <div class="table-wrap" style="margin-bottom:24px">
+    <table class="list">
+      <thead><tr><th>Name</th><th>Email</th><th class="hide-sm">Added</th><th><span class="sr-only">Actions</span></th></tr></thead>
+      <tbody>
+        {users.map((u) => (
+          <tr>
+            <td>{u.name || '—'}{u.id === me.id && <span class="pill" style="margin-left:6px">You</span>}</td>
+            <td>{u.email}</td>
+            <td class="hide-sm nowrap">{u.created_at.slice(0, 10)}</td>
+            <td>
+              {u.id !== me.id && (
+                <details>
+                  <summary class="btn btn-ghost btn-sm">Manage</summary>
+                  <form method="post" style="display:grid;gap:8px;margin-top:10px;min-width:240px">
+                    <input type="hidden" name="id" value={u.id} />
+                    <label class="field"><span>New temporary password</span><input type="text" name="password" minlength="10" autocomplete="off" /></label>
+                    <button class="btn btn-ghost btn-sm" name="action" value="reset">Set password</button>
+                    <button class="btn btn-danger btn-sm" name="action" value="delete" formnovalidate data-confirm={`Remove ${u.email}? They won’t be able to sign in.`}>Remove account</button>
+                  </form>
+                </details>
+              )}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="grid">
+    <form method="post" class="panel">
+      <h2>Add a person</h2>
+      <label class="field"><span>Name</span><input type="text" name="name" maxlength="80" /></label>
+      <label class="field"><span>Email</span><input type="email" name="email" required /></label>
+      <label class="field"><span>Temporary password</span><input type="text" name="password" required minlength="10" autocomplete="off" /><small>At least 10 characters. Share it privately; they can change it here after signing in.</small></label>
+      <button class="btn btn-primary" name="action" value="add">Add user</button>
+    </form>
+    <form method="post" class="panel">
+      <h2>Change your password</h2>
+      <label class="field"><span>Current password</span><input type="password" name="current" required autocomplete="current-password" /></label>
+      <label class="field"><span>New password</span><input type="password" name="password" required minlength="10" autocomplete="new-password" /></label>
+      <label class="field"><span>Confirm new password</span><input type="password" name="confirm" required minlength="10" autocomplete="new-password" /></label>
+      <button class="btn btn-primary" name="action" value="password">Change password</button>
+    </form>
+  </div>
+</AdminLayout>

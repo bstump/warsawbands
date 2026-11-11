@@ -1,0 +1,25 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import PageHead from '../../components/PageHead.astro';
+import SubNav from '../../components/SubNav.astro';
+import { getPage, listPages } from '../../lib/db';
+
+const [page, positions] = await Promise.all([getPage('system', 'volunteers'), listPages('volunteer')]);
+---
+<Layout title="Volunteers" description={page?.summary} active="volunteers" editUrl={page ? `/admin/pages/${page.id}` : undefined}>
+  <PageHead title={page?.title || 'Volunteers'} lede={page?.summary} crumbs={[{ href: '/', label: 'Home' }, { label: 'Volunteers' }]} />
+  <div class="wrap pgrid">
+    <SubNav label="Volunteer positions" items={[{ href: '/volunteers', title: 'Overview', on: true }, ...positions.map((p) => ({ href: `/volunteers/${p.slug}`, title: p.title }))]} />
+    <article class="article">
+      {page && <div class="prose" set:html={page.body} />}
+      <div class="positions">
+        {positions.map((p) => (
+          <a class="position" href={`/volunteers/${p.slug}`}>
+            {p.hero_image && <figure class="slot has-img" style="aspect-ratio:16/9;border-radius:8px;margin:0 0 10px"><img src={p.hero_image} alt="" loading="lazy" /></figure>}
+            <h3>{p.title}</h3><p>{p.summary.length > 170 ? p.summary.slice(0, 170).replace(/\s+\S*$/, '') + '…' : p.summary}</p><span>Learn more →</span>
+          </a>
+        ))}
+      </div>
+    </article>
+  </div>
+</Layout>

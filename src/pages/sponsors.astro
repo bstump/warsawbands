@@ -1,0 +1,18 @@
+---
+import Layout from '../layouts/Layout.astro';
+import PageHead from '../components/PageHead.astro';
+import SponsorTiers from '../components/SponsorTiers.astro';
+import { getPage, listSponsors } from '../lib/db';
+
+const [page, tiers] = await Promise.all([getPage('system', 'sponsors'), listSponsors()]);
+---
+<Layout title="Sponsors" description={page?.summary} active="sponsors" editUrl="/admin/sponsors">
+  <PageHead title={page?.title || 'Our Sponsors'} lede={page?.summary} crumbs={[{ href: '/', label: 'Home' }, { label: 'Sponsors' }]} />
+  <div class="wrap pgrid solo">
+    <article class="article" style="max-width:none">
+      <SponsorTiers tiers={tiers} />
+      {page?.body && <div class="prose" style="margin-top:36px" set:html={page.body} />}
+      <a class="btn btn-primary back" href="/contact?to=band-boosters">Become a sponsor</a>
+    </article>
+  </div>
+</Layout>

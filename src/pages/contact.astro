@@ -1,0 +1,82 @@
+---
+import Layout from '../layouts/Layout.astro';
+import PageHead from '../components/PageHead.astro';
+import { env } from 'cloudflare:workers';
+import { db, getPage, listPages, getSetting, DEFAULT_SITE } from '../lib/db';
+
+const [page, about, site] = await Promise.all([getPage('system', 'contact'), listPages('about'), getSetting('site', DEFAULT_SITE)]);
+const departments = [{ slug: 'general', title: 'General Inquiry', email: site.general_email }, ...about.map((p) => ({ slug: p.slug, title: p.title, email: p.contact_email }))];
+
+let status: 'ok' | 'err' | null = null; let errMsg = '';
+const values = { dept: Astro.url.searchParams.get('to') || '', name: '', email: '', subject: '', message: '' };
+
+if (Astro.request.method === 'POST') {
+  const f = await Astro.request.formData();
+  for (const k of Object.keys(values) as (keyof typeof values)[]) values[k] = String(f.get(k) ?? '').trim().slice(0, k === 'message' ? 5000 : 200);
+  const dept = departments.find((d) => d.slug === values.dept);
+  const started = Number(f.get('t') || 0);
+  if (f.get('website')) status = 'ok'; // honeypot: pretend success for bots
+  else if (started && Date.now() - started < 2500) status = 'ok';
+  else if (!dept) { status = 'err'; errMsg = 'Please choose a department.'; }
+  else if (!values.name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email) || !values.message) { status = 'err'; errMsg = 'Please fill in your name, a valid email, and a message.'; }
+  else {
+    await db().prepare('INSERT INTO messages (department, name, email, subject, body) VALUES (?, ?, ?, ?, ?)')
+      .bind(dept.title, values.name, values.email, values.subject, values.message).run();
+    // Optional email notification. Needs the `EMAIL` send_email binding and EMAIL_FROM (see README).
+    const mailer = (env as any).EMAIL; const from = (env as any).EMAIL_FROM;
+    if (mailer && from && dept.email) {
+      try {
+        await mailer.send({
+          to: dept.email, from: { email: from, name: `${site.name} website` }, replyTo: { email: values.email, name: values.name },
+          subject: `[${site.name}] ${values.subject || `Message for ${dept.title}`}`,
+          text: `${values.message}\n\n— ${values.name} <${values.email}>\nSent from the ${dept.title} contact form on ${Astro.url.host}`,
+        });
+      } catch (e) { console.error('Contact email failed', e); }
+    }
+    status = 'ok';
+  }
+}
+---
+<Layout title="Contact" description={page?.summary} active="contact" editUrl={page ? `/admin/pages/${page.id}` : undefined}>
+  <PageHead title={page?.title || 'Contact Us'} lede={page?.summary} crumbs={[{ href: '/', label: 'Home' }, { label: 'Contact' }]} />
+  <div class="wrap pgrid solo">
+    <article class="article" style="max-width:none">
+      <div class="contact-grid">
+        <div>
+          <h2 style="font:800 30px/1 var(--display);text-transform:uppercase;margin:0 0 18px">Send us a message</h2>
+          {status === 'ok' ? (
+            <p class="form-note ok" role="status">Thanks! Your message was sent. We'll get back to you soon.</p>
+          ) : (
+            <form class="cform" method="post">
+              {status === 'err' && <p class="form-note err" role="alert">{errMsg}</p>}
+              <label for="cf-dept">Department / section
+                <select id="cf-dept" name="dept" required>
+                  <option value="">Select a department…</option>
+                  {departments.map((d) => <option value={d.slug} selected={values.dept === d.slug}>{d.title}</option>)}
+                </select>
+                <small>Choose the group most related to your question.</small>
+              </label>
+              <label for="cf-name">Your name<input id="cf-name" name="name" required autocomplete="name" value={values.name} /></label>
+              <label for="cf-email">Your email<input id="cf-email" name="email" type="email" required autocomplete="email" value={values.email} /></label>
+              <label for="cf-subj">Subject<input id="cf-subj" name="subject" value={values.subject} /></label>
+              <label for="cf-msg">Message<textarea id="cf-msg" name="message" rows="6" required placeholder="Tell us more about your question">{values.message}</textarea></label>
+              <div class="hp" aria-hidden="true"><label>Leave this empty<input name="website" tabindex="-1" autocomplete="off" /></label></div>
+              <input type="hidden" name="t" id="cf-t" />
+              <button class="btn btn-primary" type="submit">Send message</button>
+            </form>
+          )}
+        </div>
+        <div class="contact-card prose">
+          {page?.body && <div set:html={page.body} />}
+          {site.address && <><h3>Address</h3><p style="white-space:pre-line">{site.address}</p></>}
+          {site.phone && <><h3>Phone</h3><p><a href={`tel:${site.phone.replace(/[^0-9+]/g, '')}`}>{site.phone}</a></p></>}
+          {site.facebook && <><h3>Follow us</h3><p><a href={site.facebook} target="_blank" rel="noopener">Facebook</a></p></>}
+        </div>
+      </div>
+    </article>
+  </div>
+</Layout>
+<script>
+  const t = document.getElementById('cf-t') as HTMLInputElement | null;
+  if (t) t.value = String(Date.now());
+</script>

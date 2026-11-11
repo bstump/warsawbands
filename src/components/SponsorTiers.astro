@@ -1,0 +1,20 @@
+---
+import type { Tier } from '../lib/db';
+interface Props { tiers: Tier[] }
+const { tiers } = Astro.props;
+---
+<div class="tiers">
+  {tiers.map((t) => (
+    <div class="tier" data-t={t.name}>
+      <h3>{t.name}</h3>
+      <div class="logos">
+        {t.sponsors.map((s) => {
+          const inner = s.logo ? <img src={s.logo} alt={s.name} loading="lazy" /> : <span>{s.name}</span>;
+          return s.url
+            ? <a class="logo-tile" href={s.url} target="_blank" rel="noopener" title={s.name}>{inner}</a>
+            : <span class="logo-tile" title={s.name}>{inner}</span>;
+        })}
+      </div>
+    </div>
+  ))}
+</div>

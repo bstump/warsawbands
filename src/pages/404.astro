@@ -1,0 +1,11 @@
+---
+import Layout from '../layouts/Layout.astro';
+Astro.response.status = 404;
+---
+<Layout title="Page not found">
+  <section class="wrap notfound">
+    <h1>404</h1>
+    <p class="lede" style="color:var(--chalk-dim);font-size:20px;margin:0 auto 28px;max-width:40ch">This page marched off the field. It may have moved when we rebuilt the site.</p>
+    <div class="cta" style="justify-content:center"><a class="btn btn-primary" href="/">Home</a><a class="btn btn-ghost" href="/events">Events</a></div>
+  </section>
+</Layout>

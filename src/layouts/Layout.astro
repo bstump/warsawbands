@@ -1,0 +1,127 @@
+---
+import '../styles/global.css';
+import { getChrome } from '../lib/db';
+
+interface Props {
+  title?: string;
+  description?: string;
+  /** top-level nav item to highlight: home | sponsors | events | about | contact | volunteers */
+  active?: string;
+  /** current page path inside the About menu, e.g. "concert-band" */
+  activeAbout?: string;
+  /** admin URL for this content; shows an "Edit page" link to signed-in editors */
+  editUrl?: string;
+  image?: string | null;
+}
+const { title, description, active, activeAbout, editUrl, image } = Astro.props;
+const { about, general, site } = await getChrome();
+const user = Astro.locals.user ?? null;
+const fullTitle = title ? `${title} | ${site.name}` : `${site.name} | ${site.school}`;
+const desc = description || site.tagline;
+const ogImage = new URL(image || '/logo.png', Astro.site ?? Astro.url).href;
+const nav = [
+  { id: 'home', label: 'Home', href: '/' },
+  { id: 'sponsors', label: 'Sponsors', href: '/sponsors' },
+  { id: 'events', label: 'Events', href: '/events' },
+  { id: 'about', label: 'About' },
+  { id: 'contact', label: 'Contact', href: '/contact' },
+];
+const year = new Date().getFullYear();
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>{fullTitle}</title>
+  <meta name="description" content={desc} />
+  <meta name="theme-color" content="#060d0a" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="canonical" href={new URL(Astro.url.pathname, Astro.site ?? Astro.url).href} />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content={site.name} />
+  <meta property="og:title" content={title || site.name} />
+  <meta property="og:description" content={desc} />
+  <meta property="og:image" content={ogImage} />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="alternate" type="text/calendar" title={`${site.name} events`} href="/events.ics" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;800;900&family=Barlow:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="site-head">
+    <div class="wrap head-row">
+      <a class="brand" href="/" aria-label={`${site.name} home`}><img src="/logo.png" alt={site.name} width="660" height="284" /></a>
+      <nav aria-label="Main" style="display:contents">
+        <ul id="navList">
+          {nav.map((n) => n.id !== 'about'
+            ? <li><a class:list={['nav-link', { active: active === n.id }]} href={n.href} aria-current={active === n.id ? 'page' : undefined}>{n.label}</a></li>
+            : <li class:list={['has-sub', { active: active === 'about' }]}>
+                <button class="nav-link" type="button" aria-expanded="false" aria-haspopup="true">{n.label}<svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+                <ul class="sub">
+                  {about.map((p) => <li><a href={`/about/${p.slug}`} class:list={{ active: activeAbout === p.slug }} aria-current={activeAbout === p.slug ? 'page' : undefined}><b>{p.title}</b>{p.summary && <small>{p.summary}</small>}</a></li>)}
+                </ul>
+              </li>)}
+        </ul>
+      </nav>
+      <div class="head-tools">
+        {user && <a class="edit-link" href={editUrl || '/admin'}>{editUrl ? 'Edit page' : 'Admin'}</a>}
+        <button id="burger" type="button" aria-label="Menu" aria-expanded="false" aria-controls="navList">
+          <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main"><slot /></main>
+
+  <footer class="site-foot">
+    <div class="wrap">
+      <div class="foot-grid">
+        <div class="foot-brand">
+          <img src="/logo.png" alt={site.name} width="660" height="284" loading="lazy" />
+          <p>{site.tagline}</p>
+        </div>
+        <div class="foot-col"><h4>Quick links</h4><ul>
+          <li><a href="/">Home</a></li><li><a href="/events">Events</a></li><li><a href="/volunteers">Volunteers</a></li>
+          <li><a href="/sponsors">Sponsors</a></li><li><a href="/contact">Contact</a></li>
+        </ul></div>
+        <div class="foot-col"><h4>About</h4><ul>
+          {about.map((p) => <li><a href={`/about/${p.slug}`}>{p.title}</a></li>)}
+        </ul></div>
+        <div class="foot-col"><h4>Information</h4><ul>
+          {general.map((p) => <li><a href={`/pages/${p.slug}`}>{p.title}</a></li>)}
+          <li><a href="/events.ics">Calendar feed</a></li>
+        </ul></div>
+        <div class="foot-col"><h4>Contact</h4>
+          <address>
+            {site.address && <span style="white-space:pre-line">{site.address}</span>}
+            {site.phone && <a href={`tel:${site.phone.replace(/[^0-9+]/g, '')}`}>{site.phone}</a>}
+            {site.facebook && <a href={site.facebook} rel="noopener" target="_blank">Facebook</a>}
+          </address>
+        </div>
+      </div>
+      <div class="foot-base"><span>© {year} {site.name} · {site.school}</span><span><a href="/admin" style="color:inherit;text-decoration:none">Admin</a></span></div>
+    </div>
+  </footer>
+
+  <script>
+    const burger = document.getElementById('burger');
+    burger?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const open = document.body.classList.toggle('menu-open');
+      burger.setAttribute('aria-expanded', String(open));
+    });
+    document.querySelectorAll<HTMLButtonElement>('.has-sub > button').forEach((b) => b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const li = b.parentElement!; const open = !li.classList.contains('open');
+      document.querySelectorAll('.has-sub').forEach((x) => { x.classList.remove('open'); x.firstElementChild?.setAttribute('aria-expanded', 'false'); });
+      if (open) { li.classList.add('open'); b.setAttribute('aria-expanded', 'true'); }
+    }));
+    document.addEventListener('click', () => document.querySelectorAll('.has-sub.open').forEach((x) => x.classList.remove('open')));
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('.has-sub.open').forEach((x) => x.classList.remove('open')); });
+  </script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+---
+import AdminLayout from '../../admin/AdminLayout.astro';
+import { listMessages, setMessageRead, deleteMessage } from '../../lib/admin-db';
+import { setFlash, str, int } from '../../admin/util';
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const id = int(fd, 'id'), action = str(fd, 'action');
+  if (action === 'read') await setMessageRead(id, true);
+  else if (action === 'unread') await setMessageRead(id, false);
+  else if (action === 'delete') { await deleteMessage(id); setFlash(Astro.cookies, 'Message deleted.'); }
+  return Astro.redirect('/admin/messages');
+}
+const messages = await listMessages();
+const when = (s: string) => new Date(s.replace(' ', 'T') + 'Z').toLocaleString('en-US', { timeZone: 'America/Indiana/Indianapolis', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+---
+<AdminLayout title="Messages" active="messages">
+  <div class="head"><div><h1>Messages</h1><p class="lede">Everything sent through the contact form, newest first.</p></div></div>
+  <section class="panel" style="gap:0">
+    {messages.length === 0 && <p class="empty">No messages yet.</p>}
+    {messages.map((m) => (
+      <article class:list={['msg', { read: m.is_read }]}>
+        <header>
+          <b>{m.subject || '(no subject)'}</b>
+          {!m.is_read && <span class="pill unread">New</span>}
+          <span class="pill">{m.department}</span>
+          <span class="hint">{when(m.created_at)}</span>
+        </header>
+        <p class="hint" style="margin:0 0 8px">From {m.name} · <a href={`mailto:${m.email}?subject=${encodeURIComponent('Re: ' + (m.subject || 'Your message to Warsaw Bands'))}`}>{m.email}</a></p>
+        <p class="body">{m.body}</p>
+        <form method="post" class="acts">
+          <input type="hidden" name="id" value={m.id} />
+          <a class="btn btn-primary btn-sm" href={`mailto:${m.email}?subject=${encodeURIComponent('Re: ' + (m.subject || 'Your message to Warsaw Bands'))}`}>Reply by email</a>
+          {m.is_read
+            ? <button class="btn btn-ghost btn-sm" name="action" value="unread">Mark unread</button>
+            : <button class="btn btn-ghost btn-sm" name="action" value="read">Mark read</button>}
+          <button class="btn btn-danger btn-sm" name="action" value="delete" data-confirm="Delete this message?">Delete</button>
+        </form>
+      </article>
+    ))}
+  </section>
+</AdminLayout>

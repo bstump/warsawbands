@@ -1,0 +1,72 @@
+---
+import './admin.css';
+import { env } from 'cloudflare:workers';
+import { takeFlash } from './util';
+
+interface Props { title: string; active?: string; bare?: boolean }
+const { title, active = '', bare = false } = Astro.props;
+const user = Astro.locals.user;
+const flash = takeFlash(Astro.cookies);
+const unread = user
+  ? ((await env.DB.prepare('SELECT COUNT(*) AS n FROM messages WHERE is_read = 0').first<{ n: number }>())?.n ?? 0)
+  : 0;
+
+const nav = [
+  ['dashboard', '/admin', 'Dashboard'],
+  ['pages', '/admin#pages', 'Pages'],
+  ['events', '/admin/events', 'Events'],
+  ['sponsors', '/admin/sponsors', 'Sponsors'],
+  ['messages', '/admin/messages', 'Messages'],
+  ['settings', '/admin/settings', 'Site settings'],
+  ['users', '/admin/users', 'Users'],
+] as const;
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>{title} · Warsaw Bands admin</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@800;900&family=Barlow:wght@400;500;600;700&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet" />
+</head>
+<body>
+  {bare ? (
+    <main class="auth"><slot /></main>
+  ) : (
+    <div class="shell">
+      <div class="topbar">
+        <a href="/admin"><img src="/logo.png" alt="Warsaw Bands admin" /></a>
+        <button type="button" id="navToggle" aria-expanded="false" aria-controls="side">Menu</button>
+      </div>
+      <nav class="side" id="side" aria-label="Admin">
+        <a class="brand" href="/admin"><img src="/logo.png" alt="" /><span>Site<br />editor</span></a>
+        {nav.map(([key, href, label]) => (
+          <a class:list={['nav', { on: active === key }]} href={href} aria-current={active === key ? 'page' : undefined}>
+            {label}
+            {key === 'messages' && unread > 0 && <span class="badge">{unread}</span>}
+          </a>
+        ))}
+        <p>Shortcuts</p>
+        <a class="nav" href="/admin/events/new">+ Add event</a>
+        <a class="nav" href="/admin/pages/new?kind=about">+ Add About page</a>
+        <a class="nav" href="/" target="_blank" rel="noopener">View site ↗</a>
+        <div class="me">
+          Signed in as <b>{user?.name || user?.email}</b><br />
+          <form method="post" action="/admin/logout"><button class="linkbtn" type="submit">Sign out</button></form>
+        </div>
+      </nav>
+      <main class="content" id="main">
+        {flash && <div class:list={['flash', flash.kind]} role={flash.kind === 'error' ? 'alert' : 'status'}>{flash.message}</div>}
+        <slot />
+      </main>
+    </div>
+  )}
+  <script>
+    import './client';
+  </script>
+</body>
+</html>

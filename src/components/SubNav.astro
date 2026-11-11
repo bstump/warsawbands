@@ -1,0 +1,5 @@
+---
+interface Props { label: string; items: { href: string; title: string; on?: boolean }[] }
+const { label, items } = Astro.props;
+---
+<aside class="subnav"><p>{label}</p><ul>{items.map((i) => <li><a href={i.href} class:list={{ on: i.on }} aria-current={i.on ? 'page' : undefined}>{i.title}</a></li>)}</ul></aside>

@@ -1,0 +1,30 @@
+{
+	"$schema": "./node_modules/wrangler/config-schema.json",
+	"name": "warsawbands",
+	"main": "@astrojs/cloudflare/entrypoints/server",
+	"compatibility_date": "2026-11-03",
+	"compatibility_flags": ["global_fetch_strictly_public", "nodejs_compat"],
+	"assets": {
+		"directory": "./dist",
+		"binding": "ASSETS"
+	},
+	"observability": {
+		"enabled": true
+	},
+	// Site content (pages, events, sponsors, settings, admin users).
+	// Created automatically on the first deploy.
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "warsawbands",
+			"migrations_dir": "migrations"
+		}
+	],
+	// Photos and files uploaded in the admin. Created automatically on the first deploy.
+	"r2_buckets": [
+		{
+			"binding": "MEDIA",
+			"bucket_name": "warsawbands-media"
+		}
+	]
+}

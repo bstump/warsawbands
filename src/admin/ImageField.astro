@@ -1,0 +1,19 @@
+---
+interface Props { name: string; value?: string | null; label: string; hint?: string; logo?: boolean }
+const { name, value, label, hint, logo = false } = Astro.props;
+const id = `img-${name}-${Math.random().toString(36).slice(2, 7)}`;
+---
+<div class="imgfield" data-image-field>
+  <span class="label" id={`${id}-l`}>{label}</span>
+  <div class:list={['preview', { logo, has: !!value }]} style={value ? `background-image:url("${value}")` : undefined} role="img" aria-labelledby={`${id}-l`}>
+    <span>{logo ? 'No logo yet' : 'No photo yet'}</span>
+  </div>
+  <input type="hidden" name={name} value={value ?? ''} />
+  <input type="file" accept="image/jpeg,image/png,image/webp,image/gif,image/svg+xml" hidden />
+  <div class="btns">
+    <button type="button" class="btn btn-ghost btn-sm" data-pick>{value ? 'Replace photo' : 'Upload photo'}</button>
+    <button type="button" class="btn btn-ghost btn-sm" data-remove>Remove</button>
+  </div>
+  <p class="error-text" role="alert" hidden></p>
+  {hint && <small class="hint">{hint}</small>}
+</div>

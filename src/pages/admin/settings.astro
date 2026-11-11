@@ -1,0 +1,89 @@
+---
+import AdminLayout from '../../admin/AdminLayout.astro';
+import ImageField from '../../admin/ImageField.astro';
+import { getSetting, getPage, DEFAULT_SITE, DEFAULT_HOME } from '../../lib/db';
+import type { SiteSettings, HomeSettings } from '../../lib/db';
+import { saveSetting, setPageHero } from '../../lib/admin-db';
+import { setFlash, str, isEmail } from '../../admin/util';
+
+let error = '';
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const site: SiteSettings = {
+    name: str(fd, 'name') || 'Warsaw Bands', school: str(fd, 'school'), tagline: str(fd, 'tagline'),
+    address: String(fd.get('address') ?? '').trim(), phone: str(fd, 'phone'), facebook: str(fd, 'facebook'),
+    general_email: str(fd, 'general_email') || null,
+  };
+  const home: HomeSettings = {
+    eyebrow: str(fd, 'eyebrow'), headline: str(fd, 'headline'),
+    highlights: [0, 1, 2].map((i) => ({ title: str(fd, `hl_title_${i}`), body: str(fd, `hl_body_${i}`) })).filter((h) => h.title || h.body),
+    events_sub: str(fd, 'events_sub'), join_title: str(fd, 'join_title'), join_body: str(fd, 'join_body'), join_image: str(fd, 'join_image') || null,
+  };
+  if (site.general_email && !isEmail(site.general_email)) error = 'The general inquiry email doesn’t look right.';
+  else if (site.facebook && !/^https:\/\//.test(site.facebook)) error = 'The Facebook link should start with https://';
+  else {
+    const current = await getSetting<Record<string, unknown>>('site', {});
+    await saveSetting('site', { ...current, ...site });
+    const currentHome = await getSetting<Record<string, unknown>>('home', {});
+    await saveSetting('home', { ...currentHome, ...home });
+    await setPageHero('system', 'home', str(fd, 'hero_image') || null);
+    setFlash(Astro.cookies, 'Settings saved. Your changes are live.');
+    return Astro.redirect('/admin/settings');
+  }
+}
+const [site, home, homePage] = await Promise.all([getSetting('site', DEFAULT_SITE), getSetting('home', DEFAULT_HOME), getPage('system', 'home', true)]);
+const hl = [0, 1, 2].map((i) => home.highlights[i] ?? { title: '', body: '' });
+---
+<AdminLayout title="Site settings" active="settings">
+  <div class="head"><div><h1>Site settings</h1><p class="lede">Contact details shown in the footer and on the Contact page, plus the home page text.</p></div></div>
+  {error && <div class="flash error" role="alert">{error}</div>}
+
+  <form method="post" class="stack" data-guard>
+    <section class="panel">
+      <h2>Band details</h2>
+      <div class="row2">
+        <label class="field"><span>Site name</span><input type="text" name="name" value={site.name} required maxlength="60" /></label>
+        <label class="field"><span>School</span><input type="text" name="school" value={site.school} maxlength="100" /></label>
+      </div>
+      <label class="field"><span>Footer tagline</span><input type="text" name="tagline" value={site.tagline} maxlength="200" /></label>
+      <div class="row2">
+        <label class="field"><span>Address</span><textarea name="address" rows="2" style="min-height:0">{site.address}</textarea></label>
+        <div style="display:grid;gap:14px">
+          <label class="field"><span>Phone</span><input type="text" name="phone" value={site.phone} maxlength="30" /></label>
+          <label class="field"><span>Facebook page</span><input type="url" name="facebook" value={site.facebook} placeholder="https://www.facebook.com/…" /></label>
+        </div>
+      </div>
+      <label class="field"><span>General inquiry email</span><input type="email" name="general_email" value={site.general_email ?? ''} /><small>Contact form messages marked “General Inquiry” go here. Each About page has its own contact email.</small></label>
+    </section>
+
+    <section class="panel">
+      <h2>Home page</h2>
+      <div class="form-grid" style="grid-template-columns:minmax(0,1fr) 300px">
+        <div style="display:grid;gap:18px">
+          <label class="field"><span>Small heading</span><input type="text" name="eyebrow" value={home.eyebrow} maxlength="80" /></label>
+          <label class="field"><span>Headline</span><input type="text" name="headline" value={home.headline} maxlength="120" /></label>
+          <label class="field"><span>Upcoming events subtitle</span><input type="text" name="events_sub" value={home.events_sub} maxlength="200" /></label>
+        </div>
+        <ImageField name="hero_image" value={homePage?.hero_image} label="Home header photo" hint="Used when the drill animation isn’t shown and for link previews." />
+      </div>
+      <span class="label">Highlights</span>
+      <div class="grid">
+        {hl.map((h, i) => (
+          <div style="display:grid;gap:10px">
+            <label class="field"><span>Title {i + 1}</span><input type="text" name={`hl_title_${i}`} value={h.title} maxlength="60" /></label>
+            <label class="field"><span>Text {i + 1}</span><textarea name={`hl_body_${i}`} rows="3" style="min-height:0">{h.body}</textarea></label>
+          </div>
+        ))}
+      </div>
+      <div class="form-grid" style="grid-template-columns:minmax(0,1fr) 300px">
+        <div style="display:grid;gap:18px">
+          <label class="field"><span>“Join our band” title</span><input type="text" name="join_title" value={home.join_title} maxlength="80" /></label>
+          <label class="field"><span>“Join our band” text</span><textarea name="join_body" rows="4">{home.join_body}</textarea></label>
+        </div>
+        <ImageField name="join_image" value={home.join_image} label="“Join our band” photo" />
+      </div>
+    </section>
+
+    <div class="savebar"><button class="btn btn-primary" type="submit">Save settings</button></div>
+  </form>
+</AdminLayout>

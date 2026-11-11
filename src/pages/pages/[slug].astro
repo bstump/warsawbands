@@ -1,0 +1,18 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import PageHead from '../../components/PageHead.astro';
+import { getPage } from '../../lib/db';
+import { excerpt } from '../../lib/format';
+
+const page = await getPage('general', Astro.params.slug!);
+if (!page) return Astro.rewrite('/404');
+---
+<Layout title={page.title} description={page.summary || excerpt(page.body)} editUrl={`/admin/pages/${page.id}`} image={page.hero_image}>
+  <PageHead title={page.title} lede={page.summary} crumbs={[{ href: '/', label: 'Home' }, { label: page.title }]} />
+  <div class="wrap pgrid solo">
+    <article class="article">
+      {page.hero_image && <figure class="slot has-img"><img src={page.hero_image} alt="" /></figure>}
+      <div class="prose" set:html={page.body} />
+    </article>
+  </div>
+</Layout>

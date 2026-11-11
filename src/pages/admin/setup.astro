@@ -1,0 +1,62 @@
+---
+import AdminLayout from '../../admin/AdminLayout.astro';
+import { createSession, passwordProblem, userCount } from '../../lib/auth';
+import { createUser } from '../../lib/admin-db';
+import { str, isEmail } from '../../admin/util';
+import { env } from 'cloudflare:workers';
+
+// First-account setup. Works only while there are no users AND the ADMIN_SETUP_KEY secret is set,
+// so nobody can claim a freshly deployed site before you do.
+const setupKey = String((env as unknown as Record<string, unknown>).ADMIN_SETUP_KEY ?? '');
+
+async function sameSecret(a: string, b: string) {
+  const enc = new TextEncoder();
+  const [x, y] = await Promise.all([crypto.subtle.digest('SHA-256', enc.encode(a)), crypto.subtle.digest('SHA-256', enc.encode(b))]);
+  const ua = new Uint8Array(x), ub = new Uint8Array(y);
+  let d = 0;
+  for (let i = 0; i < ua.length; i++) d |= ua[i] ^ ub[i];
+  return d === 0;
+}
+
+let error = '';
+let email = '', name = '';
+if (Astro.request.method === 'POST') {
+  if (!setupKey) return new Response('Setup is disabled.', { status: 403 });
+  const fd = await Astro.request.formData();
+  email = str(fd, 'email'); name = str(fd, 'name');
+  const password = String(fd.get('password') ?? '');
+  if ((await userCount()) > 0) return Astro.redirect('/admin/login');
+  if (!(await sameSecret(String(fd.get('key') ?? ''), setupKey))) { await new Promise((r) => setTimeout(r, 800)); error = 'That setup key isn’t right.'; }
+  else if (!isEmail(email)) error = 'Enter a valid email address.';
+  else if (passwordProblem(password)) error = passwordProblem(password)!;
+  else if (password !== String(fd.get('confirm') ?? '')) error = 'The two passwords don’t match.';
+  else {
+    await createUser(email, name, password);
+    const u = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email.toLowerCase()).first<{ id: number }>();
+    await createSession(u!.id, Astro.cookies, Astro.url.protocol === 'https:');
+    return Astro.redirect('/admin');
+  }
+}
+---
+<AdminLayout title="Create the first account" bare>
+  {setupKey ? (
+    <form method="post" class="box">
+      <img src="/logo.png" alt="Warsaw Bands" />
+      <h1>Welcome</h1>
+      <p class="hint" style="margin:0;text-align:center">Create the first site editor account. You can add more people later under Users.</p>
+      {error && <p class="flash error" role="alert">{error}</p>}
+      <label class="field"><span>Setup key</span><input type="password" name="key" required autocomplete="off" /><small>The ADMIN_SETUP_KEY secret you set in Cloudflare.</small></label>
+      <label class="field"><span>Your name</span><input type="text" name="name" value={name} autocomplete="name" /></label>
+      <label class="field"><span>Email</span><input type="email" name="email" value={email} required autocomplete="username" /></label>
+      <label class="field"><span>Password</span><input type="password" name="password" required minlength="10" autocomplete="new-password" /><small>At least 10 characters.</small></label>
+      <label class="field"><span>Confirm password</span><input type="password" name="confirm" required minlength="10" autocomplete="new-password" /></label>
+      <button class="btn btn-primary" type="submit">Create account</button>
+    </form>
+  ) : (
+    <div class="box">
+      <img src="/logo.png" alt="Warsaw Bands" />
+      <h1>Setup</h1>
+      <p class="flash error" role="alert" style="margin:0">Setup is disabled. Set the ADMIN_SETUP_KEY secret in Cloudflare, then reload.</p>
+    </div>
+  )}
+</AdminLayout>

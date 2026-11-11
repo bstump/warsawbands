@@ -1,0 +1,54 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import PageHead from '../../components/PageHead.astro';
+import EventTicket from '../../components/EventTicket.astro';
+import { getEvent, getEventMedia, listEvents, today } from '../../lib/db';
+import { fmtLong, fmtTime, excerpt } from '../../lib/format';
+import { googleLink } from '../../lib/ics';
+
+const event = await getEvent(Astro.params.slug!);
+if (!event) return Astro.rewrite('/404');
+const [media, more] = await Promise.all([
+  getEventMedia(event.id),
+  event.page_id ? listEvents({ when: 'upcoming', pageId: event.page_id, limit: 4 }) : Promise.resolve([]),
+]);
+const isPast = event.date < today();
+const origin = (Astro.site ?? Astro.url).origin;
+const others = more.filter((e) => e.id !== event.id).slice(0, 3);
+---
+<Layout title={event.title} description={excerpt(event.body)} active="events" editUrl={`/admin/events/${event.id}`} image={event.image}>
+  <PageHead title={event.title} crumbs={[{ href: '/events', label: 'Events' }, { label: event.page_title || 'Event' }]}>
+    <div class="meta">
+      <span><b>Date</b>{fmtLong(event.date)}</span>
+      <span><b>Time</b>{fmtTime(event.time, event.time_tbd)}</span>
+      <span><b>Where</b>{event.location || `${event.city}, ${event.state}`}</span>
+      {event.page_slug && <span><b>Ensemble</b><a href={`/about/${event.page_slug}`}>{event.page_title}</a></span>}
+    </div>
+  </PageHead>
+  <div class="wrap pgrid solo">
+    <article class="article">
+      <span class:list={['status', isPast ? 'past' : 'up']}>{isPast ? 'Past event' : 'Upcoming'}</span>
+      {event.image && <div class="ev-hero-img"><img src={event.image} alt="" /></div>}
+      <div class="prose" set:html={event.body} />
+      {!isPast && (
+        <div class="cta" style="margin-top:28px">
+          <a class="btn btn-primary" href={`/events/${event.slug}.ics`}>Add to calendar</a>
+          <a class="btn btn-ghost" href={googleLink(event, origin)} target="_blank" rel="noopener">Google Calendar</a>
+          <a class="btn btn-ghost" href="/events">← All events</a>
+        </div>
+      )}
+      {isPast && <div class="cta" style="margin-top:28px"><a class="btn btn-ghost" href="/events?when=past">← Past events</a></div>}
+      {media.length > 0 && (
+        <section class="related">
+          <h2>Photos <small>{media.length}</small></h2>
+          <div class="gallery">
+            {media.map((m) => <a href={m.url} target="_blank" rel="noopener"><figure style="margin:0;height:100%"><img src={m.url} alt={m.caption || `${event.title} photo`} loading="lazy" />{m.caption && <figcaption>{m.caption}</figcaption>}</figure></a>)}
+          </div>
+        </section>
+      )}
+      {others.length > 0 && (
+        <section class="related"><h2>More from {event.page_title}</h2><ul class="tickets">{others.map((e) => <EventTicket event={e} />)}</ul></section>
+      )}
+    </article>
+  </div>
+</Layout>

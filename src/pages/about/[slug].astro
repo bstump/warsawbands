@@ -1,0 +1,32 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import PageHead from '../../components/PageHead.astro';
+import SubNav from '../../components/SubNav.astro';
+import EventTicket from '../../components/EventTicket.astro';
+import { getPage, listPages, listEvents } from '../../lib/db';
+import { excerpt } from '../../lib/format';
+
+const { slug } = Astro.params;
+const page = await getPage('about', slug!);
+if (!page) return Astro.rewrite('/404');
+const [siblings, upcoming, past] = await Promise.all([
+  listPages('about'), listEvents({ when: 'upcoming', pageId: page.id }), listEvents({ when: 'past', pageId: page.id, limit: 4 }),
+]);
+---
+<Layout title={page.title} description={page.summary || excerpt(page.body)} active="about" activeAbout={page.slug} editUrl={`/admin/pages/${page.id}`} image={page.hero_image}>
+  <PageHead title={page.title} lede={page.summary} crumbs={[{ href: '/', label: 'Home' }, { label: 'About' }]} />
+  <div class="wrap pgrid">
+    <SubNav label="About" items={siblings.map((s) => ({ href: `/about/${s.slug}`, title: s.title, on: s.id === page.id }))} />
+    <article class="article">
+      {page.hero_image && <figure class="slot has-img"><img src={page.hero_image} alt="" /></figure>}
+      <div class="prose" set:html={page.body} />
+      {page.contact_email && <p style="margin-top:28px"><a class="btn btn-ghost" href={`/contact?to=${page.slug}`}>Contact {page.title}</a></p>}
+      {upcoming.length > 0 && (
+        <section class="related"><h2>Related events <small>{upcoming.length} UPCOMING</small></h2><ul class="tickets">{upcoming.map((e) => <EventTicket event={e} />)}</ul></section>
+      )}
+      {past.length > 0 && (
+        <section class="related"><h2>Recent events</h2><ul class="tickets">{past.map((e) => <EventTicket event={e} />)}</ul></section>
+      )}
+    </article>
+  </div>
+</Layout>

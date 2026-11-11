@@ -1,0 +1,65 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import PageHead from '../../components/PageHead.astro';
+import EventTicket from '../../components/EventTicket.astro';
+import { getPage, listEvents } from '../../lib/db';
+import { fmtMonthYear } from '../../lib/format';
+
+const when = Astro.url.searchParams.get('when') === 'past' ? 'past' : 'upcoming';
+const [page, upcoming, past] = await Promise.all([getPage('system', 'events'), listEvents({ when: 'upcoming' }), listEvents({ when: 'past' })]);
+const list = when === 'past' ? past : upcoming;
+const groups = [...new Map(list.filter((e) => e.page_slug).map((e) => [e.page_slug!, e.page_title!])).entries()];
+const months: { label: string; events: typeof list }[] = [];
+for (const e of list) {
+  const label = fmtMonthYear(e.date);
+  if (months.at(-1)?.label !== label) months.push({ label, events: [] });
+  months.at(-1)!.events.push(e);
+}
+const feed = new URL('/events.ics', Astro.site ?? Astro.url);
+const webcal = `webcal://${feed.host}${feed.pathname}`;
+---
+<Layout title="Events" description={page?.summary} active="events" editUrl={page ? `/admin/pages/${page.id}` : undefined}>
+  <PageHead title={page?.title || 'Events'} lede={page?.summary} crumbs={[{ href: '/', label: 'Home' }, { label: 'Events' }]} />
+  <div class="wrap pgrid solo">
+    <article class="article" style="max-width:none">
+      {page?.body && <div class="prose" set:html={page.body} style="margin-bottom:28px" />}
+      <nav class="tabs" aria-label="Event timeframe">
+        <a href="/events" aria-current={when === 'upcoming' ? 'page' : undefined}>Upcoming<small>{upcoming.length}</small></a>
+        <a href="/events?when=past" aria-current={when === 'past' ? 'page' : undefined}>Past<small>{past.length}</small></a>
+      </nav>
+      <div class="filters" role="group" aria-label="Filter events by ensemble">
+        {groups.length > 1 && <>
+          <button type="button" data-f="all" aria-pressed="true">All</button>
+          {groups.map(([slug, title]) => <button type="button" data-f={slug} aria-pressed="false">{title}</button>)}
+        </>}
+        <span class="cal-actions">
+          <a class="btn btn-ghost" href={webcal}>Subscribe to calendar</a>
+        </span>
+      </div>
+      {list.length === 0 ? <p class="empty">{when === 'past' ? 'No past events yet.' : 'No upcoming events right now. Check back soon!'}</p> : (
+        <ul class="tickets" id="evList">
+          {months.map((m) => <>
+            <li class="month" data-month>{m.label}</li>
+            {m.events.map((e) => <EventTicket event={e} />)}
+          </>)}
+        </ul>
+      )}
+    </article>
+  </div>
+</Layout>
+
+<script>
+  const f = document.querySelector('.filters');
+  f?.addEventListener('click', (e) => {
+    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-f]'); if (!b) return;
+    f.querySelectorAll('[data-f]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    let header: HTMLElement | null = null; let any = false;
+    const flush = () => { if (header) header.hidden = !any; };
+    document.querySelectorAll<HTMLElement>('#evList > li').forEach((li) => {
+      if (li.hasAttribute('data-month')) { flush(); header = li; any = false; return; }
+      const show = b.dataset.f === 'all' || li.dataset.kind === b.dataset.f;
+      li.hidden = !show; if (show) any = true;
+    });
+    flush();
+  });
+</script>

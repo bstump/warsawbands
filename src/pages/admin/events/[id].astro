@@ -1,0 +1,156 @@
+---
+import AdminLayout from '../../../admin/AdminLayout.astro';
+import ImageField from '../../../admin/ImageField.astro';
+import {
+  getEventById, listMedia, saveEvent, deleteEvent, eventProblem, addMedia, updateMedia, deleteMedia, copyMedia,
+} from '../../../lib/admin-db';
+import { listPages } from '../../../lib/db';
+import type { EventRow, Media } from '../../../lib/db';
+import { setFlash, str, bool, all } from '../../../admin/util';
+import { fmtLong } from '../../../lib/format';
+
+const isNew = Astro.params.id === 'new';
+const copyId = Number(Astro.url.searchParams.get('copy')) || null;
+let event: EventRow | null = null;
+let media: Media[] = [];
+if (!isNew) {
+  event = await getEventById(Number(Astro.params.id));
+  if (!event) { setFlash(Astro.cookies, 'That event no longer exists.', 'error'); return Astro.redirect('/admin/events'); }
+  media = await listMedia(event.id);
+}
+const source = copyId ? await getEventById(copyId) : null;
+const copyMediaCount = source ? (await listMedia(source.id)).length : 0;
+const ensembles = await listPages('about', true);
+
+type Form = Pick<EventRow, 'title' | 'date' | 'time' | 'time_tbd' | 'city' | 'state' | 'location' | 'page_id' | 'image' | 'body' | 'published'>;
+let form: Form = event ?? (source
+  ? { ...source, date: '' }
+  : { title: '', date: '', time: '', time_tbd: 0, city: 'Warsaw', state: 'IN', location: '', page_id: null, image: null, body: '', published: 1 });
+let error = '';
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const action = str(fd, 'action');
+  if (action === 'delete' && event) {
+    await deleteEvent(event.id);
+    setFlash(Astro.cookies, `Deleted “${event.title}”.`);
+    return Astro.redirect('/admin/events');
+  }
+  form = {
+    title: str(fd, 'title'), date: str(fd, 'date'), time: str(fd, 'time') || null, time_tbd: bool(fd, 'time_tbd') ? 1 : 0,
+    city: str(fd, 'city'), state: str(fd, 'state'), location: str(fd, 'location'), page_id: Number(str(fd, 'page_id')) || null,
+    image: str(fd, 'image') || null, body: String(fd.get('body') ?? ''), published: bool(fd, 'published') ? 1 : 0,
+  };
+  error = eventProblem({ ...form, time_tbd: !!form.time_tbd, published: !!form.published }) ?? '';
+  if (!error) {
+    const id = await saveEvent(event?.id ?? null, { ...form, time_tbd: !!form.time_tbd, published: !!form.published });
+    // gallery: existing items (captions, order, removals), then new uploads
+    const ids = all(fd, 'media_id').map(Number), caps = all(fd, 'media_caption'), sorts = all(fd, 'media_sort').map(Number);
+    const removed = new Set(all(fd, 'media_remove').map(Number));
+    if (event) {
+      await updateMedia(id, ids.map((mid, i) => ({ id: mid, caption: caps[i] ?? '', sort: sorts[i] ?? i })).filter((m) => !removed.has(m.id)));
+      for (const mid of removed) await deleteMedia(id, mid);
+    } else if (source && str(fd, 'copy_media') === 'on') {
+      await copyMedia(source.id, id);
+    }
+    const newUrls = all(fd, 'new_media'), newCaps = all(fd, 'new_media_caption');
+    for (let i = 0; i < newUrls.length; i++) if (newUrls[i].startsWith('/')) await addMedia(id, newUrls[i], newCaps[i] ?? '');
+    setFlash(Astro.cookies, isNew ? `Added “${form.title}”. It’s on the Events page${form.page_id ? ' and its ensemble page' : ''}.` : 'Saved. Your changes are live.');
+    return Astro.redirect(`/admin/events/${id}`);
+  }
+}
+const heading = isNew ? (source ? 'Duplicate event' : 'Add event') : form.title;
+---
+<AdminLayout title={heading} active="events">
+  <div class="head">
+    <div>
+      <div class="crumb"><a href="/admin/events">Events</a> / {isNew ? 'New' : fmtLong(event!.date)}</div>
+      <h1>{heading}</h1>
+      {source && <p class="lede">Copied from “{source.title}”. Pick the new date, then save.</p>}
+    </div>
+    {event && (
+      <div class="actions">
+        <a class="btn btn-ghost" href={`/admin/events/new?copy=${event.id}`}>Duplicate</a>
+        <a class="btn btn-ghost" href={`/events/${event.slug}`} target="_blank" rel="noopener">View on site ↗</a>
+      </div>
+    )}
+  </div>
+  {error && <div class="flash error" role="alert">{error}</div>}
+
+  <form method="post" class="stack" data-guard>
+    <div class="form-grid">
+      <div class="panel">
+        <label class="field"><span>Event name</span><input type="text" name="title" value={form.title} required maxlength="140" placeholder="e.g. Spring Concert" /></label>
+        <div class="row3">
+          <label class="field"><span>Date</span><input type="date" name="date" value={form.date} required autofocus={!!source} /></label>
+          <label class="field"><span>Start time</span><input type="time" name="time" id="f-time" value={form.time ?? ''} /></label>
+          <div class="field"><span>&nbsp;</span><label class="check" style="min-height:46px"><input type="checkbox" name="time_tbd" data-tbd="f-time" checked={!!form.time_tbd} /> Time TBD</label></div>
+        </div>
+        <div class="row2">
+          <label class="field"><span>City</span><input type="text" name="city" value={form.city} maxlength="60" /></label>
+          <label class="field"><span>State</span><input type="text" name="state" value={form.state} maxlength="2" style="text-transform:uppercase" /></label>
+        </div>
+        <label class="field"><span>Venue or address</span><input type="text" name="location" value={form.location} maxlength="200" placeholder="e.g. Warsaw Performing Arts Center, 1 Tiger Ln, Warsaw, IN 46580" /></label>
+        <div class="field">
+          <span id="desc-label">Description</span>
+          <textarea name="body" data-editor aria-labelledby="desc-label" rows="10">{form.body}</textarea>
+          <small>Call times, uniform, tickets, parking: anything families need to know.</small>
+        </div>
+      </div>
+
+      <aside class="panel">
+        <label class="field"><span>Ensemble</span>
+          <select name="page_id">
+            <option value="">None</option>
+            {ensembles.map((p) => <option value={p.id} selected={form.page_id === p.id}>{p.title}</option>)}
+          </select>
+          <small>The event also shows under Related events on that About page.</small>
+        </label>
+        <ImageField name="image" value={form.image} label="Header photo" hint="Optional. Wide photos look best." />
+        <label class="check"><input type="checkbox" name="published" checked={!!form.published} /> Show on the site</label>
+      </aside>
+    </div>
+
+    <section class="panel" data-gallery>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+        <div><h2>Photo gallery</h2><small class="hint">Photos from the event, shown under the description.</small></div>
+        <button type="button" class="btn btn-ghost btn-sm" data-pick>+ Add photos</button>
+      </div>
+      <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden />
+      {source && copyMediaCount > 0 && (
+        <label class="check"><input type="checkbox" name="copy_media" checked /> Also copy the {copyMediaCount} gallery photo{copyMediaCount > 1 ? 's' : ''} from “{source.title}”</label>
+      )}
+      <div class="gallery">
+        {media.map((m) => (
+          <div class="item">
+            <img src={m.url} alt={m.caption || 'Event photo'} loading="lazy" />
+            <div class="f">
+              <input type="hidden" name="media_id" value={m.id} />
+              <input type="text" name="media_caption" value={m.caption} placeholder="Caption" aria-label="Caption" />
+              <input type="number" name="media_sort" value={m.sort} aria-label="Order" title="Order (lower first)" />
+              <label class="check" style="font-size:13px"><input type="checkbox" name="media_remove" value={m.id} /> Remove</label>
+            </div>
+          </div>
+        ))}
+      </div>
+      <template>
+        <div class="item pending">
+          <img alt="New photo" />
+          <div class="f">
+            <input type="hidden" name="new_media" />
+            <input type="text" name="new_media_caption" placeholder="Caption" aria-label="Caption" />
+            <button type="button" class="btn btn-ghost btn-sm" data-drop>Remove</button>
+          </div>
+        </div>
+      </template>
+      <p class="hint" data-status role="status" style="margin:0">{!media.length && 'No gallery photos yet.'}</p>
+    </section>
+
+    <div class="savebar">
+      <button class="btn btn-primary" type="submit" name="action" value="save">{isNew ? 'Save event' : 'Save changes'}</button>
+      <a class="btn btn-ghost" href="/admin/events">Cancel</a>
+      <span class="spacer"></span>
+      {event && <button class="btn btn-danger" type="submit" name="action" value="delete" formnovalidate data-confirm={`Delete “${event.title}”? This can’t be undone.`}>Delete event</button>}
+    </div>
+  </form>
+</AdminLayout>

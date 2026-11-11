@@ -1,0 +1,34 @@
+---
+import AdminLayout from '../../admin/AdminLayout.astro';
+import { login, createSession, userCount } from '../../lib/auth';
+import { str } from '../../admin/util';
+
+if ((await userCount()) === 0) return Astro.redirect('/admin/setup');
+const rawNext = Astro.url.searchParams.get('next') || '/admin';
+const next = rawNext.startsWith('/admin') && !rawNext.startsWith('//') ? rawNext : '/admin';
+if (Astro.locals.user) return Astro.redirect(next);
+
+let error = '';
+let email = '';
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  email = str(fd, 'email');
+  const user = await login(email, String(fd.get('password') ?? ''));
+  if (user) {
+    await createSession(user.id, Astro.cookies, Astro.url.protocol === 'https:');
+    return Astro.redirect(next);
+  }
+  error = 'That email and password don’t match. Try again.';
+}
+---
+<AdminLayout title="Sign in" bare>
+  <form method="post" class="box">
+    <img src="/logo.png" alt="Warsaw Bands" />
+    <h1>Site editor</h1>
+    {error && <p class="flash error" role="alert">{error}</p>}
+    <label class="field"><span>Email</span><input type="email" name="email" value={email} required autocomplete="username" autofocus /></label>
+    <label class="field"><span>Password</span><input type="password" name="password" required autocomplete="current-password" /></label>
+    <button class="btn btn-primary" type="submit">Sign in</button>
+    <small class="hint">Forgot your password? Ask another site editor to set a new one for you under Users.</small>
+  </form>
+</AdminLayout>
