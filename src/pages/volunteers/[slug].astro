@@ -1,21 +1,54 @@
 ---
 import Layout from '../../layouts/Layout.astro';
-import PageHead from '../../components/PageHead.astro';
-import SubNav from '../../components/SubNav.astro';
+import Header from '../../components/Header.astro';
 import { getPage, listPages } from '../../lib/db';
+import { loadDrafts } from '../../lib/drafts';
 
-const page = await getPage('volunteer', Astro.params.slug!);
-if (!page) return Astro.rewrite('/404');
-const positions = await listPages('volunteer');
+const editing = !!Astro.locals.user;
+const raw = await getPage('volunteer', Astro.params.slug!, editing);
+if (!raw) return Astro.rewrite('/404');
+const drafts = await loadDrafts(editing);
+const page = drafts.apply('page', raw);
+const others = drafts.all('page', await listPages('volunteer')).filter((p) => p.id !== page.id);
+const ref = `page:${page.id}`;
+// The old site's write-ups repeat the summary as a "Job Description" heading; the numbered steps start after it.
 ---
-<Layout title={page.title} description={page.summary} active="volunteers" editUrl={`/admin/pages/${page.id}`} image={page.hero_image}>
-  <PageHead title={page.title} lede={page.summary} crumbs={[{ href: '/', label: 'Home' }, { href: '/volunteers', label: 'Volunteers' }, { label: page.title }]} />
-  <div class="wrap pgrid">
-    <SubNav label="Volunteer positions" items={[{ href: '/volunteers', title: 'Overview' }, ...positions.map((p) => ({ href: `/volunteers/${p.slug}`, title: p.title, on: p.id === page.id }))]} />
-    <article class="article">
-      {page.hero_image && <figure class="slot has-img"><img src={page.hero_image} alt="" /></figure>}
-      <div class="prose" set:html={page.body} />
-      <a class="btn btn-ghost back" href="/volunteers">← All volunteer positions</a>
-    </article>
-  </div>
+<Layout title={page.title} description={page.summary} image={page.hero_image} editLabel={`Volunteer role · ${page.title}`}>
+  <section class="block b-orange clip">
+    <Header active="volunteers" />
+    <div class="ev-hero" style="align-items:flex-end">
+      <div class="ev-hero-main">
+        <a class="crumb" href="/volunteers">← All volunteer roles</a>
+        <p class="eyebrow" style="margin-top:26px">Volunteer role</p>
+        <h1 class="display cream-t" style="margin-top:6px;font-size:clamp(64px,11vw,170px);line-height:.88" data-e={editing ? `${ref}:title` : undefined}>{page.title}</h1>
+        <p class="lede" style="margin-top:22px" data-e={editing ? `${ref}:summary` : undefined}>{page.summary}</p>
+        {editing && (
+          <div class="e-tools" style="margin-top:18px">
+            <button type="button" class="e-pill" data-act={page.published ? 'hide' : 'show'} data-ref={ref}>{page.published ? 'Published · Hide' : (page.is_new ? 'Draft · not live yet' : 'Hidden · Show')}</button>
+            <button type="button" class="e-pill e-danger" data-act="delete" data-ref={ref} data-after="/volunteers">Delete role</button>
+          </div>
+        )}
+      </div>
+      <div style="flex:1 1 380px;min-width:0" data-e-img={editing ? `${ref}:hero_image` : undefined}>
+        {page.hero_image ? <img src={page.hero_image} alt="" width="800" height="380" style="width:100%;height:clamp(220px,26vw,380px);object-fit:cover;border:4px solid var(--ink);border-radius:28px;transform:rotate(2deg)" />
+          : editing && <div class="e-empty-img" style="height:clamp(220px,26vw,380px);border-radius:28px">No photo yet</div>}
+      </div>
+    </div>
+  </section>
+
+  <section class="block sec">
+    <div class="wrap-narrow">
+      <h2 class="display big" style="margin-bottom:8px">How the day goes</h2>
+      <div class="prose steps" data-e-rich={editing ? `${ref}:body` : undefined} set:html={page.body || (editing ? '<h3>First step</h3><p>Describe it…</p>' : '')} />
+    </div>
+  </section>
+
+  {others.length > 0 && (
+    <section class="block sec" style="padding-top:0">
+      <div class="wrap-narrow">
+        <h2 class="display mid" style="margin-bottom:20px">Other ways to help</h2>
+        <div class="chips">{others.map((o) => <a class="chip" style="background:var(--white);border-color:var(--ink)" href={`/volunteers/${o.slug}`}>{o.title}</a>)}</div>
+      </div>
+    </section>
+  )}
 </Layout>

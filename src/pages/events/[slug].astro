@@ -1,54 +1,139 @@
 ---
 import Layout from '../../layouts/Layout.astro';
-import PageHead from '../../components/PageHead.astro';
-import EventTicket from '../../components/EventTicket.astro';
-import { getEvent, getEventMedia, listEvents, today } from '../../lib/db';
-import { fmtLong, fmtTime, excerpt } from '../../lib/format';
+import Header from '../../components/Header.astro';
+import { getEvent, getEventMedia, listEvents, listPages, today } from '../../lib/db';
+import { loadDrafts } from '../../lib/drafts';
+import { fmtLong, fmtTime, fmtMon, fmtDay, excerpt } from '../../lib/format';
 import { googleLink } from '../../lib/ics';
 
-const event = await getEvent(Astro.params.slug!);
-if (!event) return Astro.rewrite('/404');
-const [media, more] = await Promise.all([
+const editing = !!Astro.locals.user;
+const raw = await getEvent(Astro.params.slug!, editing);
+if (!raw) return Astro.rewrite('/404');
+const drafts = await loadDrafts(editing);
+const event = drafts.apply('event', raw);
+const [media, more, ensembles] = await Promise.all([
   getEventMedia(event.id),
   event.page_id ? listEvents({ when: 'upcoming', pageId: event.page_id, limit: 4 }) : Promise.resolve([]),
+  editing ? listPages('about', true) : Promise.resolve([]),
 ]);
+const ens = ensembles.find((p) => p.id === event.page_id);
+const groupTitle = ens?.title ?? event.page_title;
+const groupSlug = ens?.slug ?? event.page_slug;
 const isPast = event.date < today();
 const origin = (Astro.site ?? Astro.url).origin;
-const others = more.filter((e) => e.id !== event.id).slice(0, 3);
+const others = drafts.all('event', more).filter((e) => e.id !== event.id).slice(0, 3);
+const place = event.location || `${event.city}, ${event.state}`;
+const time = event.time_tbd || !event.time ? 'Time TBD' : fmtTime(event.time, 0);
+const shortDate = new Date(`${event.date}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const mapSrc = `https://www.google.com/maps?q=${encodeURIComponent(place)}&output=embed`;
+const directions = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(place)}`;
+const ref = `event:${event.id}`;
+const details = JSON.stringify({ id: event.id, date: event.date, time: event.time, time_tbd: !!event.time_tbd, city: event.city, state: event.state, location: event.location, page_id: event.page_id, ensembles: ensembles.map((p) => ({ id: p.id, title: p.title })) });
+const img = event.image || event.page_image;
 ---
-<Layout title={event.title} description={excerpt(event.body)} active="events" editUrl={`/admin/events/${event.id}`} image={event.image}>
-  <PageHead title={event.title} crumbs={[{ href: '/events', label: 'Events' }, { label: event.page_title || 'Event' }]}>
-    <div class="meta">
-      <span><b>Date</b>{fmtLong(event.date)}</span>
-      <span><b>Time</b>{fmtTime(event.time, event.time_tbd)}</span>
-      <span><b>Where</b>{event.location || `${event.city}, ${event.state}`}</span>
-      {event.page_slug && <span><b>Ensemble</b><a href={`/about/${event.page_slug}`}>{event.page_title}</a></span>}
-    </div>
-  </PageHead>
-  <div class="wrap pgrid solo">
-    <article class="article">
-      <span class:list={['status', isPast ? 'past' : 'up']}>{isPast ? 'Past event' : 'Upcoming'}</span>
-      {event.image && <div class="ev-hero-img"><img src={event.image} alt="" /></div>}
-      <div class="prose" set:html={event.body} />
-      {!isPast && (
-        <div class="cta" style="margin-top:28px">
-          <a class="btn btn-primary" href={`/events/${event.slug}.ics`}>Add to calendar</a>
-          <a class="btn btn-ghost" href={googleLink(event, origin)} target="_blank" rel="noopener">Google Calendar</a>
-          <a class="btn btn-ghost" href="/events">← All events</a>
+<Layout title={event.title} description={excerpt(event.body)} image={img} editLabel={`Event · ${event.title}`}>
+  <section class="block b-orange">
+    <Header active="events" />
+    <div class="ev-hero">
+      <div class="ev-hero-main">
+        <a class="crumb" href={isPast ? '/events?when=past' : '/events'}>← {isPast ? 'Past events' : 'All events'}</a>
+        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:22px">
+          {groupTitle && <a class="tag tag-ink" href={`/about/${groupSlug}`} style="text-decoration:none">{groupTitle}</a>}
+          {isPast && <span class="tag" style="background:var(--cream)">Past event</span>}
+          {editing && (
+            <span class="e-tools">
+              <button type="button" class="e-pill" data-act={event.published ? 'hide' : 'show'} data-ref={ref}>{event.published ? 'Published · Hide' : (event.is_new ? 'Draft · not live yet' : 'Hidden · Show')}</button>
+            </span>
+          )}
         </div>
-      )}
-      {isPast && <div class="cta" style="margin-top:28px"><a class="btn btn-ghost" href="/events?when=past">← Past events</a></div>}
-      {media.length > 0 && (
-        <section class="related">
-          <h2>Photos <small>{media.length}</small></h2>
-          <div class="gallery">
-            {media.map((m) => <a href={m.url} target="_blank" rel="noopener"><figure style="margin:0;height:100%"><img src={m.url} alt={m.caption || `${event.title} photo`} loading="lazy" />{m.caption && <figcaption>{m.caption}</figcaption>}</figure></a>)}
+        <h1 class="display" data-e={editing ? `${ref}:title` : undefined}>{event.title}</h1>
+        <div class="facts">
+          <span class="fact"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>{shortDate}</span>
+          <span class="fact"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>{time}</span>
+          <span class="fact"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0114 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>{place}</span>
+          {editing && <button type="button" class="e-pill" data-act="event-details" data-json={details}>Edit date, time &amp; place</button>}
+        </div>
+        {!isPast && (
+          <div class="btns" style="margin-top:26px">
+            <a class="btn btn-ink" href={`/events/${event.slug}.ics`}>Add to calendar</a>
+            <a class="btn btn-cream" href={googleLink(event, origin)} target="_blank" rel="noopener">Google Calendar</a>
           </div>
-        </section>
-      )}
-      {others.length > 0 && (
-        <section class="related"><h2>More from {event.page_title}</h2><ul class="tickets">{others.map((e) => <EventTicket event={e} />)}</ul></section>
-      )}
-    </article>
-  </div>
+        )}
+      </div>
+      <div class="ev-hero-art" data-e-img={editing ? `${ref}:image` : undefined}>
+        {img ? <img src={img} alt="" width="800" height="880" /> : editing ? <div class="e-empty-img" style="aspect-ratio:4/4.4;border-radius:220px 220px 28px 28px">No photo yet</div> : null}
+      </div>
+    </div>
+  </section>
+
+  <section class="block sec">
+    <div class="wrap two-col">
+      <div>
+        <div class="prose" data-e-rich={editing ? `${ref}:body` : undefined} set:html={event.body || (editing ? '<p>Add a description…</p>' : '')} />
+      </div>
+      <aside class="card-ink">
+        <h2>The details</h2>
+        <dl>
+          <dt>When</dt><dd>{fmtLong(event.date)}<br />{time}</dd>
+          <dt>Where</dt><dd>{place}</dd>
+          {groupTitle && <><dt>Ensemble</dt><dd><a href={`/about/${groupSlug}`}>{groupTitle}</a></dd></>}
+        </dl>
+        <iframe class="map" src={mapSrc} title={`Map of ${place}`} loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+        <a class="link-go" href={directions} target="_blank" rel="noopener" style="display:inline-block;margin-top:14px;color:var(--cream)">Get directions →</a>
+      </aside>
+    </div>
+  </section>
+
+  {(media.length > 0 || editing) && (
+    <section class="block b-ink sec">
+      <div class="wrap">
+        <h2 class="display big" style="margin-bottom:28px">Photos</h2>
+        <div class="gallery">
+          {media.map((m) => (
+            <figure>
+              <a href={m.url} target="_blank" rel="noopener"><img src={m.url} alt={m.caption || `${event.title} photo`} loading="lazy" width="600" height="450" /></a>
+              {editing ? (
+                <>
+                  <span class="e-tools e-on-photo">
+                    <button type="button" class="e-icon" data-act="media-move" data-dir="-1" data-ref={`media:${m.id}`} data-event={event.id} aria-label="Move photo earlier">←</button>
+                    <button type="button" class="e-icon" data-act="media-move" data-dir="1" data-ref={`media:${m.id}`} data-event={event.id} aria-label="Move photo later">→</button>
+                    <button type="button" class="e-icon" data-act="media-delete" data-ref={`media:${m.id}`} data-event={event.id} aria-label="Remove photo">×</button>
+                  </span>
+                  <input class="e-caption" type="text" value={m.caption} placeholder="Add a caption…" aria-label="Photo caption" data-media={m.id} data-event={event.id} />
+                </>
+              ) : m.caption && <figcaption>{m.caption}</figcaption>}
+            </figure>
+          ))}
+          {editing && <button type="button" class="e-add-photo" data-act="media-add" data-ref={ref}><span class="display" style="font-size:26px">+ Add photos</span><small>Choose one or more</small></button>}
+        </div>
+      </div>
+    </section>
+  )}
+
+  {(others.length > 0 || editing) && (
+    <section class="block sec">
+      <div class="wrap">
+        {others.length > 0 && <>
+          <h2 class="display mid" style="margin-bottom:24px">More from {groupTitle}</h2>
+          <div class="mini-events">
+            {others.map((e) => (
+              <a class="date-card" href={`/events/${e.slug}`}>
+                <span class="dt"><small>{fmtMon(e.date)}</small><b>{fmtDay(e.date)}</b></span>
+                <span class="t"><b>{e.title}</b><span>{fmtTime(e.time, e.time_tbd) === 'TBD' ? 'Time TBD' : fmtTime(e.time, e.time_tbd)} · {e.city}, {e.state}</span></span>
+              </a>
+            ))}
+          </div>
+        </>}
+        {editing && (
+          <div class="e-footer-tools">
+            <span>Changes are saved as drafts. Use Publish in the bar at the top to make them live.</span>
+            <span class="btns">
+              <button type="button" class="btn btn-cream btn-sm" data-act="duplicate" data-ref={ref}>Duplicate event</button>
+              <button type="button" class="btn btn-sm e-danger" data-act="delete" data-ref={ref} data-after="/events">Delete event</button>
+            </span>
+          </div>
+        )}
+      </div>
+    </section>
+  )}
 </Layout>

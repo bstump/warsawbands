@@ -2,8 +2,13 @@
 
 The website for the Warsaw Community High School bands: [warsawbands.org](https://warsawbands.org).
 
-- **Public site:** home page with the drill-chart hero, About pages for each ensemble, events (with Upcoming and Past tabs and a calendar feed), volunteers, sponsors, contact form, and policy pages.
-- **Admin** at `/admin`: edit any page with a rich-text editor and photos, manage events (add, duplicate, photo galleries), sponsors, site settings, contact messages, and admin users.
+- **Public site** in the orange-and-black "Bold" design: home, lineup pages for each ensemble, events (Upcoming / All / Past and a calendar feed), event pages with photos and a map, volunteers and volunteer roles, sponsors, contact form, and policy pages. Every page works on phones; the header turns into a full-screen menu.
+- **On-page editing:** there's no separate admin area. Sign in at `/admin/login` and every page shows an **Edit bar**:
+  - click any outlined text to change it; click a block of text for the rich-text toolbar; hover a photo to replace it
+  - “+ Add” cards create events, lineup pages, volunteer roles, sponsors, tiers, event photos, and lineup-page sections (text, photo gallery, video, button banner)
+  - changes save as **drafts** that only signed-in editors see; **Publish** makes them live
+  - the **Manage** panel holds Drafts, contact-form Messages, and (admins only) Users and Settings
+- **Roles:** *Editors* change content. *Admins* also invite and remove people, change roles, and edit site settings. Invites (and password resets) are emailed links that last 7 days.
 
 ## Stack
 
@@ -13,7 +18,8 @@ The website for the Warsaw Community High School bands: [warsawbands.org](https:
 | Cloudflare Workers | Hosting, via `@astrojs/cloudflare` |
 | Cloudflare D1 (`DB`) | Pages, events, sponsors, settings, messages, users |
 | Cloudflare R2 (`MEDIA`) | Photos uploaded in the admin, served from `/media/...` |
-| Tiptap | The rich-text editor in the admin |
+| Tiptap | The rich-text editor used when editing a page |
+| Cloudflare Email Sending (`EMAIL`) | Contact-form messages and invite emails |
 
 Content copied from the old site is loaded by `migrations/0002_content.sql`. Its images live in `public/seed/`.
 
@@ -47,31 +53,31 @@ Connect this GitHub repo to a Worker in the Cloudflare dashboard (**Workers & Pa
 ### After the first deploy
 
 1. **Set the setup key:** in the Worker's **Settings → Variables and Secrets**, add a secret `ADMIN_SETUP_KEY`, or run `npx wrangler secret put ADMIN_SETUP_KEY`.
-2. **Create the first admin account:** visit `https://<your-worker>/admin/setup` and enter that key. Setup locks itself once an account exists. Add more editors under **Admin → Users**.
+2. **Create the first admin account:** visit `https://<your-worker>/admin/setup` and enter that key. Setup locks itself once an account exists. Invite everyone else from **Manage → Users** on any page.
 3. **Point the domain at the Worker:** add `warsawbands.org` under the Worker's **Settings → Domains & Routes**. Only do this when you're ready to switch over from the old site.
 
-### Contact form email (optional)
+### Contact form and invite emails (Cloudflare Email Sending)
 
-Every message is saved under **Admin → Messages**. To also email each group's address (set on each About page), turn on Cloudflare Email Sending:
+Every contact-form message is saved under **Manage → Messages**. It's also emailed to the address set privately in that lineup page's **Page settings** (General Inquiry uses the address in **Manage → Settings**). Email addresses are never shown on the public site.
 
-1. Run `npx wrangler email sending enable warsawbands.org`, or onboard the domain in the dashboard.
-2. Add the binding and sender to `wrangler.jsonc`:
-   ```jsonc
-   "send_email": [{ "name": "EMAIL" }],
-   "vars": { "EMAIL_FROM": "website@warsawbands.org" }
-   ```
-3. Deploy. Each message is sent to that group's contact email, with the visitor as the reply-to address.
+The `EMAIL` binding and the `EMAIL_FROM` sender are already in `wrangler.jsonc`. To turn sending on:
+
+1. Onboard the domain: `npx wrangler email sending enable warsawbands.org` (or in the dashboard under **Email Service**). The sender address must be on a domain that's onboarded.
+2. Deploy. Until the domain is onboarded, sending is skipped and messages are still saved. Invite links can be copied from the Users tab.
+
+Locally, `wrangler dev` simulates the binding and prints emails to the console instead of sending them.
 
 ## Project layout
 
 ```
-migrations/          D1 schema (0001) and copied content (0002)
+migrations/          D1 schema (0001), copied content (0002), on-page editing (0003)
 public/seed/         images copied from the old site
-src/pages/           public routes; admin under src/pages/admin
-src/admin/           admin layout, styles, and the Tiptap editor
-src/components/      shared UI (event tickets, sponsor tiers, page header)
-src/lib/             data access, auth, HTML sanitizing, calendar feed
-src/scripts/drill.ts the 86-marcher drill animation on the home page
+public/images/       logo and the instrument cutouts used in page headers
+src/pages/           public routes; sign-in, setup and invites under src/pages/admin
+src/pages/api/edit.ts   the one endpoint the on-page editor talks to
+src/edit/            edit bar, editing script, Manage panel, Tiptap editor (loaded only for editors)
+src/components/      the site header and phone menu
+src/lib/             data access, drafts + publish, auth, email, HTML sanitizing, calendar feed
 ```
 
 Old-site URLs keep working: `/about/...`, `/events/...`, `/volunteers/...`, `/pages/...`. Also `/calendar` now redirects to `/events`, and `/login` redirects to `/admin/login`.

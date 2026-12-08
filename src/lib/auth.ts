@@ -38,7 +38,7 @@ export async function verifyPassword(password: string, stored: string) {
 
 export const passwordProblem = (p: string) => (p.length < 10 ? 'Use at least 10 characters for the password.' : null);
 
-const sha256 = async (s: string) => toHex(await crypto.subtle.digest('SHA-256', enc.encode(s)));
+export const sha256 = async (s: string) => toHex(await crypto.subtle.digest('SHA-256', enc.encode(s)));
 
 export async function createSession(userId: number, cookies: AstroCookies, secure: boolean) {
   const token = toB64(crypto.getRandomValues(new Uint8Array(32))).replace(/[+/=]/g, (c) => ({ '+': '-', '/': '_', '=': '' })[c]!);
@@ -51,8 +51,8 @@ export async function getSessionUser(cookies: AstroCookies) {
   const token = cookies.get(SESSION_COOKIE)?.value;
   if (!token) return null;
   const row = await env.DB.prepare(
-    `SELECT u.id, u.email, u.name FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.expires_at > ?`
-  ).bind(await sha256(token), Math.floor(Date.now() / 1000)).first<{ id: number; email: string; name: string }>();
+    `SELECT u.id, u.email, u.name, u.role FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ? AND s.expires_at > ?`
+  ).bind(await sha256(token), Math.floor(Date.now() / 1000)).first<{ id: number; email: string; name: string; role: 'admin' | 'editor' }>();
   return row ?? null;
 }
 
@@ -78,4 +78,9 @@ export async function login(email: string, password: string) {
   }
   await env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(Math.floor(Date.now() / 1000)).run();
   return { id: user.id, email: user.email, name: user.name };
+}
+
+/** Random URL-safe token (for invites). */
+export function randomToken() {
+  return toB64(crypto.getRandomValues(new Uint8Array(32))).replace(/[+/=]/g, (c) => ({ '+': '-', '/': '_', '=': '' })[c]!);
 }

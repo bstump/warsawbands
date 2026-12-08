@@ -1,18 +1,45 @@
 ---
 import Layout from '../../layouts/Layout.astro';
-import PageHead from '../../components/PageHead.astro';
-import { getPage } from '../../lib/db';
+import Header from '../../components/Header.astro';
+import { getPage, listPages } from '../../lib/db';
+import { loadDrafts } from '../../lib/drafts';
 import { excerpt } from '../../lib/format';
 
-const page = await getPage('general', Astro.params.slug!);
-if (!page) return Astro.rewrite('/404');
+const editing = !!Astro.locals.user;
+const raw = await getPage('general', Astro.params.slug!, editing);
+if (!raw) return Astro.rewrite('/404');
+const drafts = await loadDrafts(editing);
+const page = drafts.apply('page', raw);
+const all = drafts.all('page', await listPages('general', editing));
+const ref = `page:${page.id}`;
+const updated = new Date(page.updated_at.replace(' ', 'T') + 'Z').toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'America/Indiana/Indianapolis' });
 ---
-<Layout title={page.title} description={page.summary || excerpt(page.body)} editUrl={`/admin/pages/${page.id}`} image={page.hero_image}>
-  <PageHead title={page.title} lede={page.summary} crumbs={[{ href: '/', label: 'Home' }, { label: page.title }]} />
-  <div class="wrap pgrid solo">
-    <article class="article">
-      {page.hero_image && <figure class="slot has-img"><img src={page.hero_image} alt="" /></figure>}
-      <div class="prose" set:html={page.body} />
-    </article>
-  </div>
+<Layout title={page.title} description={page.summary || excerpt(page.body)} editLabel={page.title}>
+  <section class="block b-orange">
+    <Header />
+    <div class="phero" style="padding-bottom:clamp(32px,4vw,56px)">
+      <p class="eyebrow">Last updated: {updated}</p>
+      <h1 class="display" style="font-size:clamp(60px,10vw,150px)" data-e={editing ? `${ref}:title` : undefined}>{page.title}</h1>
+      {editing && (
+        <div class="e-tools" style="margin-top:18px;position:relative;z-index:3">
+          <button type="button" class="e-pill" data-act={page.published ? 'hide' : 'show'} data-ref={ref}>{page.published ? 'Published · Hide' : (page.is_new ? 'Draft · not live yet' : 'Hidden · Show')}</button>
+          <button type="button" class="e-pill e-danger" data-act="delete" data-ref={ref} data-after="/">Delete page</button>
+        </div>
+      )}
+    </div>
+  </section>
+
+  <section class="block sec">
+    <div class="wrap" style="max-width:1180px;display:flex;flex-wrap:wrap;gap:48px;align-items:flex-start">
+      <nav aria-label="Site information" style="flex:1 1 240px;max-width:300px;display:flex;flex-direction:column;gap:8px">
+        <span class="display" style="font-size:22px;margin-bottom:4px">Site info</span>
+        {all.map((p) => <a class="chip" style={`justify-content:flex-start;border-color:var(--ink);${p.id === page.id ? 'background:var(--ink);color:var(--cream)' : ''}`} href={`/pages/${p.slug}`} aria-current={p.id === page.id ? 'page' : undefined}>{p.title}{!p.published && ' (hidden)'}</a>)}
+        {editing && <button type="button" class="e-pill" data-act="add" data-what="page" data-kind="general">+ Add a page</button>}
+      </nav>
+      <article style="flex:1 1 560px;min-width:0;max-width:760px">
+        <div class="prose" data-e-rich={editing ? `${ref}:body` : undefined} set:html={page.body || (editing ? '<p>Write this page…</p>' : '')} />
+        <div style="margin-top:40px;background:var(--ink);color:var(--cream);border-radius:22px;padding:24px 28px;font-size:16px;line-height:1.6">Questions about this page? <a href="/contact?to=general" style="color:var(--orange);font-weight:800">Contact us</a> and choose “General Inquiry.”</div>
+      </article>
+    </div>
+  </section>
 </Layout>

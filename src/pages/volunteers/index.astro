@@ -1,25 +1,57 @@
 ---
 import Layout from '../../layouts/Layout.astro';
-import PageHead from '../../components/PageHead.astro';
-import SubNav from '../../components/SubNav.astro';
+import Header from '../../components/Header.astro';
 import { getPage, listPages } from '../../lib/db';
+import { loadDrafts } from '../../lib/drafts';
 
-const [page, positions] = await Promise.all([getPage('system', 'volunteers'), listPages('volunteer')]);
+const editing = !!Astro.locals.user;
+const drafts = await loadDrafts(editing);
+const [pageRaw, rolesRaw] = await Promise.all([getPage('system', 'volunteers'), listPages('volunteer', editing)]);
+const page = pageRaw ? drafts.apply('page', pageRaw) : null;
+const roles = drafts.all('page', rolesRaw);
+const ref = page ? `page:${page.id}` : '';
+const clip = (s: string, n = 150) => (s.length > n ? s.slice(0, n).replace(/\s+\S*$/, '') + '…' : s);
 ---
-<Layout title="Volunteers" description={page?.summary} active="volunteers" editUrl={page ? `/admin/pages/${page.id}` : undefined}>
-  <PageHead title={page?.title || 'Volunteers'} lede={page?.summary} crumbs={[{ href: '/', label: 'Home' }, { label: 'Volunteers' }]} />
-  <div class="wrap pgrid">
-    <SubNav label="Volunteer positions" items={[{ href: '/volunteers', title: 'Overview', on: true }, ...positions.map((p) => ({ href: `/volunteers/${p.slug}`, title: p.title }))]} />
-    <article class="article">
-      {page && <div class="prose" set:html={page.body} />}
-      <div class="positions">
-        {positions.map((p) => (
-          <a class="position" href={`/volunteers/${p.slug}`}>
-            {p.hero_image && <figure class="slot has-img" style="aspect-ratio:16/9;border-radius:8px;margin:0 0 10px"><img src={p.hero_image} alt="" loading="lazy" /></figure>}
-            <h3>{p.title}</h3><p>{p.summary.length > 170 ? p.summary.slice(0, 170).replace(/\s+\S*$/, '') + '…' : p.summary}</p><span>Learn more →</span>
+<Layout title="Volunteers" description={page?.summary} editLabel="Volunteers">
+  <section class="block b-orange clip">
+    <Header active="volunteers" />
+    <div class="phero">
+      <p class="eyebrow" data-e={editing && page ? `${ref}:summary` : undefined}>{page?.summary || 'Join our team and make a difference.'}</p>
+      <h1 class="display" style="font-size:clamp(64px,13.5vw,200px);line-height:.86">Your<br />marching<br />orders.</h1>
+      <img class="cutout" src="/images/bass-drum.webp" alt="" width="353" height="361" style="right:5%;bottom:8%;width:clamp(120px,22vw,320px);transform:rotate(-10deg)" />
+      <p class="lede">These are your marching orders should you choose to accept them as a marching band volunteer. This information is subject to change depending on the year, show, and equipment used.</p>
+    </div>
+  </section>
+
+  <section class="block sec">
+    <div class="wrap-narrow prose" data-e-rich={editing && page ? `${ref}:body` : undefined} set:html={page?.body ?? ''} />
+  </section>
+
+  <section class="block sec" style="padding-top:0">
+    <div class="wrap">
+      <h2 class="display big" style="margin-bottom:28px">Pick a role</h2>
+      <div class="role-grid">
+        {roles.map((r) => (
+          <a class="role-card" href={`/volunteers/${r.slug}`} style={r.published ? undefined : 'opacity:.6;border-style:dashed'}>
+            {r.hero_image ? <img src={r.hero_image} alt="" loading="lazy" width="600" height="400" /> : <div class="ph"></div>}
+            <span class="body">
+              <b>{r.title}</b>
+              <span class="s">{clip(r.summary)}{!r.published && ' (hidden)'}</span>
+              <span class="link-go">Learn more →</span>
+            </span>
           </a>
         ))}
+        {editing && (
+          <button class="e-add-card" type="button" data-act="add" data-what="page" data-kind="volunteer">
+            <span class="plus" aria-hidden="true">+</span><span class="display" style="font-size:30px">Add a role</span><small>Starts as a draft</small>
+          </button>
+        )}
+        <div class="cta-card">
+          <b>Questions about volunteering?</b>
+          <p>Reach the Band Boosters through the contact form.</p>
+          <a class="btn btn-ink" style="align-self:flex-start" href="/contact?to=band-boosters">Contact Boosters</a>
+        </div>
       </div>
-    </article>
-  </div>
+    </div>
+  </section>
 </Layout>

@@ -1,0 +1,56 @@
+---
+import AuthLayout from '../../layouts/AuthLayout.astro';
+import { env } from 'cloudflare:workers';
+import { createSession, passwordProblem, sha256, hashPassword } from '../../lib/auth';
+import { createUser } from '../../lib/admin-db';
+
+// Accept an invite (or a password reset an admin sent): choose a name and password, then start editing.
+const token = Astro.url.searchParams.get('token') ?? '';
+const now = Math.floor(Date.now() / 1000);
+const invite = token
+  ? await env.DB.prepare('SELECT email, role FROM invites WHERE token_hash = ? AND expires_at > ?').bind(await sha256(token), now).first<{ email: string; role: 'admin' | 'editor' }>()
+  : null;
+const existing = invite ? await env.DB.prepare('SELECT id, name FROM users WHERE email = ?').bind(invite.email).first<{ id: number; name: string }>() : null;
+
+let error = '';
+let name = existing?.name ?? '';
+if (invite && Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  name = String(fd.get('name') ?? '').trim();
+  const password = String(fd.get('password') ?? '');
+  if (passwordProblem(password)) error = passwordProblem(password)!;
+  else if (password !== String(fd.get('confirm') ?? '')) error = 'The two passwords don’t match.';
+  else {
+    if (existing) {
+      await env.DB.prepare('UPDATE users SET password_hash = ?, name = COALESCE(NULLIF(?, \'\'), name) WHERE id = ?').bind(await hashPassword(password), name, existing.id).run();
+      await env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(existing.id).run();
+    } else {
+      await createUser(invite.email, name, password, invite.role);
+    }
+    await env.DB.prepare('DELETE FROM invites WHERE email = ?').bind(invite.email).run();
+    const u = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(invite.email).first<{ id: number }>();
+    await createSession(u!.id, Astro.cookies, Astro.url.protocol === 'https:');
+    return Astro.redirect('/');
+  }
+}
+---
+<AuthLayout title={existing ? 'Choose a new password' : 'Join the site team'}>
+  <div class="auth-copy">
+    <img src="/images/logo-black.webp" alt="Warsaw Bands" width="660" height="284" style="height:clamp(44px,4vw,60px);width:auto" />
+    <h1 class="display cream-t" style="margin-top:clamp(24px,4vw,48px);font-size:clamp(64px,9vw,130px);line-height:.88">{existing ? <>New<br />password.</> : <>You’re<br />in the band.</>}</h1>
+    {invite && <p class="lede" style="margin-top:18px">{existing ? `Choose a new password for ${invite.email}.` : `You’ve been invited to edit the Warsaw Bands site as ${invite.role === 'admin' ? 'an admin' : 'an editor'}.`}</p>}
+  </div>
+  {invite ? (
+    <form class="auth-form" method="post">
+      <h2>{existing ? 'Reset password' : 'Create your account'}</h2>
+      {error && <p class="note err" role="alert">{error}</p>}
+      <label class="field">Email<input type="email" value={invite.email} disabled /></label>
+      <label class="field">Your name<input type="text" name="name" value={name} autocomplete="name" /></label>
+      <label class="field">Password<input type="password" name="password" required minlength="10" autocomplete="new-password" /><small>At least 10 characters.</small></label>
+      <label class="field">Confirm password<input type="password" name="confirm" required minlength="10" autocomplete="new-password" /></label>
+      <button class="btn btn-orange" type="submit" style="margin-top:6px">{existing ? 'Save & sign in' : 'Create account & start editing'}</button>
+    </form>
+  ) : (
+    <div class="auth-form"><h2>Link expired</h2><p style="margin:0">This invite link has expired or was already used. Ask a Warsaw Bands admin to send a new one.</p><a href="/admin/login">Go to sign in</a></div>
+  )}
+</AuthLayout>

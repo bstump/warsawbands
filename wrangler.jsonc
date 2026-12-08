@@ -21,6 +21,10 @@
 		}
 	],
 	// Photos and files uploaded in the admin. Created automatically on the first deploy.
+	// Contact form + invite emails (Cloudflare Email Sending). The sender must be on a domain
+	// onboarded to Email Service: npx wrangler email sending enable warsawbands.org
+	"send_email": [{ "name": "EMAIL" }],
+	"vars": { "EMAIL_FROM": "website@warsawbands.org" },
 	"r2_buckets": [
 		{
 			"binding": "MEDIA",

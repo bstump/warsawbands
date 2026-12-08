@@ -1,94 +1,122 @@
 ---
 import Layout from '../layouts/Layout.astro';
-import EventTicket from '../components/EventTicket.astro';
-import SponsorTiers from '../components/SponsorTiers.astro';
-import { getPage, listPages, listEvents, listSponsors, getSetting, DEFAULT_HOME, today } from '../lib/db';
-import { fmtLong, fmtTime, daysUntil, excerpt } from '../lib/format';
+import Header from '../components/Header.astro';
+import { getPage, listPages, listEvents, listSponsors, getSetting, DEFAULT_HOME, DEFAULT_SITE } from '../lib/db';
+import { loadDrafts } from '../lib/drafts';
+import { fmtMon, fmtDay, fmtTime } from '../lib/format';
 
-const [home, homePage, about, upcoming, tiers] = await Promise.all([
-  getSetting('home', DEFAULT_HOME), getPage('system', 'home'), listPages('about'),
-  listEvents({ when: 'upcoming', limit: 5 }), listSponsors(),
+const editing = !!Astro.locals.user;
+const drafts = await loadDrafts(editing);
+const [homeRaw, homePageRaw, aboutRaw, upcomingRaw, tiers, site] = await Promise.all([
+  getSetting('home', DEFAULT_HOME), getPage('system', 'home'), listPages('about', editing),
+  listEvents({ when: 'upcoming', limit: 6 }), listSponsors(), getSetting('site', DEFAULT_SITE),
 ]);
-const next = upcoming[0];
-const days = next ? Math.max(0, daysUntil(next.date, today())) : 0;
+const home = drafts.setting('home', homeRaw);
+const homePage = homePageRaw ? drafts.apply('page', homePageRaw) : null;
+const about = drafts.all('page', aboutRaw);
+const upcoming = drafts.all('event', upcomingRaw);
 const ensembles = about.filter((p) => p.slug !== 'band-boosters');
-const words = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
-const ensWord = words[ensembles.length] ?? String(ensembles.length);
 const boosters = about.find((p) => p.slug === 'band-boosters');
+const highlights = [0, 1, 2].map((i) => home.highlights[i] ?? { title: '', body: '' });
+const dow = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
+const sponsors = tiers.flatMap((t) => t.sponsors);
 ---
-<Layout active="home" editUrl="/admin/settings" image={homePage?.hero_image}>
-  <section class="hero">
-    <canvas id="drill" aria-label="Animated drill chart: 86 marchers moving into formations that spell Warsaw Bands" role="img"></canvas>
-    <div class="hud" aria-hidden="true"><span>SET <b id="hudSet">01</b>/03</span><span>CT <b id="hudCt">16</b>/16</span><span>86 MARCHERS</span></div>
-    <div class="wrap hero-copy">
-      <p class="eyebrow">{home.eyebrow}</p>
-      <h1>{home.headline}</h1>
-      {homePage?.summary && <p class="hero-sub">{homePage.summary}</p>}
-      <div class="cta"><a class="btn btn-primary" href="/events">View events</a><a class="btn btn-ghost" href="/contact">Contact us</a></div>
+<Layout description={homePage?.summary || site.tagline} image={homePage?.hero_image} editLabel="Home">
+  <section class="block b-orange hero clip">
+    <Header active="home" />
+    <div class="hero-stage">
+      <h1 class="display mega" data-e={editing ? 'setting:0:home.headline' : undefined}>{home.headline}</h1>
+      <img class="cutout hero-trumpet" src="/images/trumpet.webp" alt="" width="724" height="599" />
+      <img class="cutout hero-drum" src="/images/bass-drum.webp" alt="" width="353" height="361" />
+    </div>
+    <div class="hero-foot">
+      <p data-e={editing && homePage ? `page:${homePage.id}:summary` : undefined}>{homePage?.summary || site.tagline}</p>
+      <div class="btns">
+        <a class="btn btn-ink" href="/events">View events</a>
+        <a class="btn btn-cream" href="/contact">Contact us</a>
+      </div>
     </div>
   </section>
 
-  {home.highlights.length > 0 && (
-    <div class="wrap"><div class="hl">{home.highlights.map((h) => <div><h3>{h.title}</h3><p>{h.body}</p></div>)}</div></div>
-  )}
-
-  <section class="sec wrap">
-    <div class="sec-head"><div><p class="kicker">Upcoming events</p><h2>Next <em>up</em></h2></div><a class="more" href="/events">View all events →</a></div>
-    {next ? (
-      <div class="board">
-        <div class="score">
-          <div class="score-top"><span>WARSAW BANDS</span>{next.page_title && <span>● {next.page_title.toUpperCase()}</span>}</div>
-          <div class="digits"><b>{String(days).padStart(2, '0')}</b><span>{days === 1 ? 'day' : 'days'}<br />to go</span></div>
-          <div><h3><a href={`/events/${next.slug}`}>{next.title}</a></h3><p>{fmtLong(next.date)} · {fmtTime(next.time, next.time_tbd)}<br />{next.location || `${next.city}, ${next.state}`}</p></div>
-          <div class="cta"><a class="btn btn-primary" href={`/events/${next.slug}.ics`}>Add to calendar</a><a class="btn btn-ghost" href={`/events/${next.slug}`}>Details</a></div>
+  <section class="block b-ink sec">
+    <div class="wrap words">
+      {highlights.map((h, i) => (
+        <div>
+          <h2 class:list={['display', { 'orange-t': i !== 1 }]} data-e={editing ? `setting:0:home.highlights.${i}.title` : undefined}>{h.title}</h2>
+          <p data-e={editing ? `setting:0:home.highlights.${i}.body` : undefined}>{h.body}</p>
         </div>
-        {upcoming.length > 1 ? <ul class="tickets">{upcoming.slice(1).map((e) => <EventTicket event={e} />)}</ul> : <p class="empty">{home.events_sub}</p>}
-      </div>
-    ) : <p class="empty">No upcoming events right now. Check back soon!</p>}
-  </section>
-
-  <section class="sec wrap">
-    <div class="sec-head"><div><p class="kicker">About our programs</p><h2>{ensWord} ensembles.<br /><em>One band.</em></h2></div></div>
-    <div class="ens">
-      {ensembles.map((p) => (
-        <a class="ens-card" href={`/about/${p.slug}`}>
-          <figure class:list={['slot', { 'has-img': !!p.hero_image }]} style="aspect-ratio:16/10">{p.hero_image && <img src={p.hero_image} alt="" loading="lazy" />}</figure>
-          <div class="ens-body">
-            {p.summary && <span class="season">{p.summary}</span>}
-            <h3>{p.title}</h3>
-            <p>{excerpt(p.body, 120)}</p>
-            <span class="go">Learn more →</span>
-          </div>
-        </a>
       ))}
     </div>
   </section>
 
-  <section class="sec wrap">
-    <div class="join">
-      <div class="join-main"><h3>{home.join_title}</h3><p>{home.join_body}</p><a class="btn btn-primary" href="/contact">Get in touch</a></div>
+  <section class="block sec">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2 class="display huge">The lineup</h2>
+        <p data-e={editing ? 'setting:0:home.lineup_intro' : undefined}>{home.lineup_intro || 'Pick your section.'}</p>
+      </div>
+      {ensembles.map((p, i) => (
+        <a class="lineup-row" href={`/about/${p.slug}`} style={p.published ? undefined : 'opacity:.6'}>
+          <span class="num">{String(i + 1).padStart(2, '0')}</span>
+          <span class="name">{p.title}</span>
+          <span class="sub-t">{p.summary}{!p.published && ' · Hidden'}</span>
+          {p.hero_image ? <img src={p.hero_image} alt="" loading="lazy" width="150" height="96" /> : <span style="width:150px"></span>}
+        </a>
+      ))}
       {boosters && (
-        <a class="tile" href={`/about/${boosters.slug}`}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.6-3.6 3-5.6 6-5.6s5.4 2 6 5.6"/><circle cx="17" cy="9" r="2.4"/><path d="M16 14.6c2.6.2 4.4 2 5 5.4"/></svg>
-          <h3>{boosters.title}</h3><p>{excerpt(boosters.body, 110)}</p><span class="more">Meet the Boosters →</span>
+        <a class="lineup-row" href={`/about/${boosters.slug}`}>
+          <span class="num">+</span>
+          <span class="name rust-t">{boosters.title}</span>
+          <span class="sub-t">{boosters.summary}</span>
+          {boosters.hero_image && <img src={boosters.hero_image} alt="" loading="lazy" width="150" height="96" />}
         </a>
       )}
-      <a class="tile" href="/volunteers">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 21s-7-4.4-9.3-9A5.3 5.3 0 0112 6.6 5.3 5.3 0 0121.3 12C19 16.6 12 21 12 21z"/></svg>
-        <h3>Volunteer</h3><p>Pit crew, uniforms, food, transportation, and chaperones.</p><span class="more">Your marching orders →</span>
-      </a>
+      {editing && <button class="e-add-wide" type="button" data-act="add" data-what="page" data-kind="about">+ Add a lineup page</button>}
     </div>
   </section>
 
-  {tiers.length > 0 && (
-    <section class="sec wrap">
-      <div class="sec-head"><div><p class="kicker">Our sponsors</p><h2>Thank <em>you</em></h2></div><a class="more" href="/sponsors">All sponsors →</a></div>
-      <SponsorTiers tiers={tiers} />
+  <section class="block b-orange sec">
+    <div class="wrap">
+      <div class="sec-head">
+        <h2 class="display huge cream-t">On the<br />calendar</h2>
+        <a class="btn btn-cream" href="/events">View all events</a>
+      </div>
+      {upcoming.length ? (
+        <div class="date-cards">
+          {upcoming.map((e) => (
+            <a class="date-card" href={`/events/${e.slug}`}>
+              <span class="dt"><small>{fmtMon(e.date)}</small><b>{fmtDay(e.date)}</b></span>
+              <span class="t"><b>{e.title}</b><span>{dow(e.date)} · {e.time_tbd || !e.time ? 'Time TBD' : fmtTime(e.time, 0)} · {e.city}, {e.state}</span></span>
+              <span class="go-dot" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fbefc4" stroke-width="2.5"><path d="M7 17L17 7M9 7h8v8"/></svg></span>
+            </a>
+          ))}
+        </div>
+      ) : <p class="empty">{home.events_sub || 'No upcoming events right now. Check back soon!'}</p>}
+    </div>
+  </section>
+
+  <section class="block b-ink join clip">
+    <h2 class="display" data-e={editing ? 'setting:0:home.join_title' : undefined}>{home.join_title}</h2>
+    <img class="cutout join-tenor" src="/images/tenor-drum-sticker.webp" alt="" width="599" height="600" />
+    <img class="cutout join-bass" src="/images/bass-drum-sticker.webp" alt="" width="381" height="389" />
+    <p data-e={editing ? 'setting:0:home.join_body' : undefined}>{home.join_body}</p>
+    <div class="btns">
+      <a class="btn btn-orange" href="/contact">Get in touch</a>
+      <a class="btn btn-line" href="/volunteers">Volunteer</a>
+    </div>
+  </section>
+
+  {sponsors.length > 0 && (
+    <section class="block sec" style="padding-top:clamp(48px,5vw,72px);padding-bottom:clamp(48px,5vw,72px)">
+      <div class="wrap">
+        <div class="sec-head" style="align-items:baseline;margin-bottom:24px">
+          <h2 class="display mid">Thank you, sponsors</h2>
+          <a class="link-go" href="/sponsors">See all sponsors →</a>
+        </div>
+        <div class="sponsor-names">
+          {sponsors.map((s, i) => <>{i > 0 && <span class="sl" aria-hidden="true">/</span>}{s.url ? <a href={s.url} target="_blank" rel="noopener">{s.name}</a> : <span>{s.name}</span>}</>)}
+        </div>
+      </div>
     </section>
   )}
 </Layout>
-
-<script>
-  import { Drill } from '../scripts/drill';
-  Drill.start();
-</script>

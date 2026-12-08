@@ -3,7 +3,7 @@ import { destroySession } from '../../lib/auth';
 
 export const POST: APIRoute = async ({ cookies, redirect }) => {
   await destroySession(cookies);
-  return redirect('/admin/login');
+  return redirect('/');
 };
 
-export const GET: APIRoute = ({ redirect }) => redirect('/admin');
+export const GET: APIRoute = ({ redirect }) => redirect('/');

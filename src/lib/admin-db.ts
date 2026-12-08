@@ -212,15 +212,22 @@ export async function deleteMessage(id: number) {
 
 /* ---------------- users ---------------- */
 
-export interface UserRow { id: number; email: string; name: string; created_at: string }
+export interface UserRow { id: number; email: string; name: string; role: 'admin' | 'editor'; created_at: string; last_seen: number | null }
 
 export async function listUsers() {
-  const { results } = await DB().prepare('SELECT id, email, name, created_at FROM users ORDER BY created_at').all<UserRow>();
+  const { results } = await DB().prepare(`SELECT u.id, u.email, u.name, u.role, u.created_at,
+    (SELECT MAX(expires_at) FROM sessions s WHERE s.user_id = u.id) AS last_seen FROM users u ORDER BY u.created_at`).all<UserRow>();
   return results;
 }
-export async function createUser(email: string, name: string, password: string) {
-  await DB().prepare('INSERT INTO users (email, name, password_hash) VALUES (?, ?, ?)')
-    .bind(clean(email).toLowerCase(), clean(name), await hashPassword(password)).run();
+export async function createUser(email: string, name: string, password: string, role: 'admin' | 'editor' = 'admin') {
+  await DB().prepare('INSERT INTO users (email, name, password_hash, role) VALUES (?, ?, ?, ?)')
+    .bind(clean(email).toLowerCase(), clean(name), await hashPassword(password), role).run();
+}
+export async function setRole(id: number, role: 'admin' | 'editor') {
+  await DB().prepare('UPDATE users SET role = ? WHERE id = ?').bind(role, id).run();
+}
+export async function adminCount() {
+  return (await DB().prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'").first<{ n: number }>())?.n ?? 0;
 }
 export async function deleteUser(id: number) {
   await DB().batch([

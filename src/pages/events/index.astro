@@ -1,65 +1,95 @@
 ---
 import Layout from '../../layouts/Layout.astro';
-import PageHead from '../../components/PageHead.astro';
-import EventTicket from '../../components/EventTicket.astro';
+import Header from '../../components/Header.astro';
 import { getPage, listEvents } from '../../lib/db';
-import { fmtMonthYear } from '../../lib/format';
+import { loadDrafts } from '../../lib/drafts';
+import { fmtMon, fmtDay, fmtTime, fmtLong, excerpt } from '../../lib/format';
 
-const when = Astro.url.searchParams.get('when') === 'past' ? 'past' : 'upcoming';
-const [page, upcoming, past] = await Promise.all([getPage('system', 'events'), listEvents({ when: 'upcoming' }), listEvents({ when: 'past' })]);
-const list = when === 'past' ? past : upcoming;
-const groups = [...new Map(list.filter((e) => e.page_slug).map((e) => [e.page_slug!, e.page_title!])).entries()];
-const months: { label: string; events: typeof list }[] = [];
-for (const e of list) {
-  const label = fmtMonthYear(e.date);
-  if (months.at(-1)?.label !== label) months.push({ label, events: [] });
-  months.at(-1)!.events.push(e);
-}
+const editing = !!Astro.locals.user;
+const drafts = await loadDrafts(editing);
+const q = Astro.url.searchParams.get('when');
+const when: 'upcoming' | 'past' | 'all' = q === 'past' ? 'past' : q === 'all' ? 'all' : 'upcoming';
+const [pageRaw, upRaw, pastRaw] = await Promise.all([
+  getPage('system', 'events'), listEvents({ when: 'upcoming', hidden: editing }), listEvents({ when: 'past', hidden: editing }),
+]);
+const page = pageRaw ? drafts.apply('page', pageRaw) : null;
+const upcoming = drafts.all('event', upRaw);
+const past = drafts.all('event', pastRaw);
+const next = upcoming.find((e) => e.published);
+const list = when === 'past' ? past : when === 'all' ? [...upcoming, ...past] : upcoming.filter((e) => e !== next);
+const isPast = (e: typeof list[number]) => past.includes(e);
 const feed = new URL('/events.ics', Astro.site ?? Astro.url);
 const webcal = `webcal://${feed.host}${feed.pathname}`;
+const tabs = [['upcoming', 'Upcoming', '/events'], ['all', 'All events', '/events?when=all'], ['past', 'Past', '/events?when=past']] as const;
+const title = { upcoming: 'Coming up', all: 'All events', past: 'Past events' }[when];
 ---
-<Layout title="Events" description={page?.summary} active="events" editUrl={page ? `/admin/pages/${page.id}` : undefined}>
-  <PageHead title={page?.title || 'Events'} lede={page?.summary} crumbs={[{ href: '/', label: 'Home' }, { label: 'Events' }]} />
-  <div class="wrap pgrid solo">
-    <article class="article" style="max-width:none">
-      {page?.body && <div class="prose" set:html={page.body} style="margin-bottom:28px" />}
-      <nav class="tabs" aria-label="Event timeframe">
-        <a href="/events" aria-current={when === 'upcoming' ? 'page' : undefined}>Upcoming<small>{upcoming.length}</small></a>
-        <a href="/events?when=past" aria-current={when === 'past' ? 'page' : undefined}>Past<small>{past.length}</small></a>
-      </nav>
-      <div class="filters" role="group" aria-label="Filter events by ensemble">
-        {groups.length > 1 && <>
-          <button type="button" data-f="all" aria-pressed="true">All</button>
-          {groups.map(([slug, title]) => <button type="button" data-f={slug} aria-pressed="false">{title}</button>)}
-        </>}
-        <span class="cal-actions">
-          <a class="btn btn-ghost" href={webcal}>Subscribe to calendar</a>
-        </span>
+<Layout title="Events" description={page?.summary} editLabel="Events">
+  <section class="block b-orange clip">
+    <Header active="events" />
+    <div class="phero">
+      <p class="eyebrow" data-e={editing && page ? `page:${page.id}:summary` : undefined}>{page?.summary || 'Browse our past, present, and upcoming events.'}</p>
+      <h1 class="display" style="font-size:clamp(96px,17vw,250px);line-height:.85">Events</h1>
+      <img class="cutout" src="/images/tenor-drum.webp" alt="" width="595" height="596" style="right:4%;top:-10%;width:clamp(130px,24vw,340px);transform:rotate(10deg)" />
+      <div style="position:relative;z-index:3;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;margin-top:28px">
+        <nav class="tabs" aria-label="Which events">
+          {tabs.map(([k, label, href]) => <a class="tab" href={href} aria-current={when === k ? 'page' : undefined}>{label}</a>)}
+        </nav>
+        <a class="link-go" href={webcal} style="display:inline-flex;align-items:center;gap:8px">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18M12 13v5M9.5 15.5h5"/></svg>Subscribe to calendar
+        </a>
       </div>
-      {list.length === 0 ? <p class="empty">{when === 'past' ? 'No past events yet.' : 'No upcoming events right now. Check back soon!'}</p> : (
-        <ul class="tickets" id="evList">
-          {months.map((m) => <>
-            <li class="month" data-month>{m.label}</li>
-            {m.events.map((e) => <EventTicket event={e} />)}
-          </>)}
-        </ul>
-      )}
-    </article>
-  </div>
-</Layout>
+    </div>
+  </section>
 
-<script>
-  const f = document.querySelector('.filters');
-  f?.addEventListener('click', (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-f]'); if (!b) return;
-    f.querySelectorAll('[data-f]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-    let header: HTMLElement | null = null; let any = false;
-    const flush = () => { if (header) header.hidden = !any; };
-    document.querySelectorAll<HTMLElement>('#evList > li').forEach((li) => {
-      if (li.hasAttribute('data-month')) { flush(); header = li; any = false; return; }
-      const show = b.dataset.f === 'all' || li.dataset.kind === b.dataset.f;
-      li.hidden = !show; if (show) any = true;
-    });
-    flush();
-  });
-</script>
+  {when === 'upcoming' && next && (
+    <section class="block b-ink feature">
+      <img src={next.image || next.page_image || '/images/logo-black.webp'} alt="" width="900" height="600" />
+      <div class="feature-body">
+        <span class="tag">Next up</span>
+        <h2 class="display big" style="margin-top:18px">{next.title}</h2>
+        <p style="font-size:18px;font-weight:700;margin:16px 0 0">{fmtLong(next.date)} · {fmtTime(next.time, next.time_tbd) === 'TBD' ? 'Time TBD' : fmtTime(next.time, next.time_tbd)} · {next.city}, {next.state}</p>
+        {next.body && <p style="font-size:17px;line-height:1.55;margin:14px 0 0;color:var(--sand);max-width:520px">{excerpt(next.body, 220)}</p>}
+        <div class="btns" style="margin-top:26px">
+          <a class="btn btn-orange" href={`/events/${next.slug}`}>Event details</a>
+          <a class="btn btn-line" href={`/events/${next.slug}.ics`}>Add to calendar</a>
+        </div>
+      </div>
+    </section>
+  )}
+
+  <section class="block sec" style="padding-left:clamp(12px,4.5vw,70px);padding-right:clamp(12px,4.5vw,70px)">
+    <div class="wrap">
+      <h2 class="display big" style="margin-bottom:28px">{title}</h2>
+      {list.length === 0 && !editing && <p class="empty">{when === 'past' ? 'No past events yet.' : 'No more upcoming events right now. Check back soon!'}</p>}
+      <div class="ev-grid">
+        {editing && when !== 'past' && (
+          <button class="e-add-card" type="button" data-act="add" data-what="event">
+            <span class="plus" aria-hidden="true">+</span><span class="display" style="font-size:30px">Add event</span><small>Starts as a draft</small>
+          </button>
+        )}
+        {list.map((e) => (
+          <article class:list={['ev-card', { 'is-hidden': !e.published }]}>
+            {e.image || e.page_image ? <img src={e.image || e.page_image!} alt="" loading="lazy" width="600" height="400" /> : <div class="ph"></div>}
+            <div class="dt"><small>{fmtMon(e.date)}</small><b>{fmtDay(e.date)}</b></div>
+            <div class="flag">
+              {editing ? (
+                <span class="e-tools">
+                  {!e.published && <span class="tag tag-ink">{e.is_new ? 'Draft' : 'Hidden'}</span>}
+                  <button type="button" class="e-icon" data-act={e.published ? 'hide' : 'show'} data-ref={`event:${e.id}`} aria-label={e.published ? `Hide ${e.title}` : `Show ${e.title}`}>{e.published ? 'Hide' : 'Show'}</button>
+                  <button type="button" class="e-icon" data-act="delete" data-ref={`event:${e.id}`} aria-label={`Delete ${e.title}`}>Delete</button>
+                </span>
+              ) : isPast(e) && <span class="tag tag-ink">Past</span>}
+            </div>
+            <div class="body">
+              {e.page_title && <span class="grp">{e.page_title}</span>}
+              <h3><a href={`/events/${e.slug}`}>{e.title}</a></h3>
+              <p class="meta"><span>{fmtTime(e.time, e.time_tbd) === 'TBD' ? 'Time TBD' : fmtTime(e.time, e.time_tbd)}</span><span>{e.city}, {e.state}</span></p>
+              {e.body && <p class="ex">{excerpt(e.body, 120)}</p>}
+              <span class="link-go">View details →</span>
+            </div>
+          </article>
+        ))}
+      </div>
+    </div>
+  </section>
+</Layout>

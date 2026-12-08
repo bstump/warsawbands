@@ -1,11 +1,14 @@
 ---
 import Layout from '../layouts/Layout.astro';
-import PageHead from '../components/PageHead.astro';
-import { env } from 'cloudflare:workers';
-import { db, getPage, listPages, getSetting, DEFAULT_SITE } from '../lib/db';
+import Header from '../components/Header.astro';
+import { getPage, listPages, getSetting, DEFAULT_SITE } from '../lib/db';
+import { saveMessage, sendMail } from '../lib/mail';
 
 const [page, about, site] = await Promise.all([getPage('system', 'contact'), listPages('about'), getSetting('site', DEFAULT_SITE)]);
-const departments = [{ slug: 'general', title: 'General Inquiry', email: site.general_email }, ...about.map((p) => ({ slug: p.slug, title: p.title, email: p.contact_email }))];
+const departments = [
+  { slug: 'general', title: 'General Inquiry', email: site.general_email },
+  ...about.map((p) => ({ slug: p.slug, title: p.title, email: p.contact_email })),
+];
 
 let status: 'ok' | 'err' | null = null; let errMsg = '';
 const values = { dept: Astro.url.searchParams.get('to') || '', name: '', email: '', subject: '', message: '' };
@@ -20,61 +23,66 @@ if (Astro.request.method === 'POST') {
   else if (!dept) { status = 'err'; errMsg = 'Please choose a department.'; }
   else if (!values.name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email) || !values.message) { status = 'err'; errMsg = 'Please fill in your name, a valid email, and a message.'; }
   else {
-    await db().prepare('INSERT INTO messages (department, name, email, subject, body) VALUES (?, ?, ?, ?, ?)')
-      .bind(dept.title, values.name, values.email, values.subject, values.message).run();
-    // Optional email notification. Needs the `EMAIL` send_email binding and EMAIL_FROM (see README).
-    const mailer = (env as any).EMAIL; const from = (env as any).EMAIL_FROM;
-    if (mailer && from && dept.email) {
-      try {
-        await mailer.send({
-          to: dept.email, from: { email: from, name: `${site.name} website` }, replyTo: { email: values.email, name: values.name },
-          subject: `[${site.name}] ${values.subject || `Message for ${dept.title}`}`,
-          text: `${values.message}\n\n— ${values.name} <${values.email}>\nSent from the ${dept.title} contact form on ${Astro.url.host}`,
-        });
-      } catch (e) { console.error('Contact email failed', e); }
+    await saveMessage({ department: dept.title, name: values.name, email: values.email, subject: values.subject, body: values.message });
+    const to = dept.email || site.general_email;
+    if (to) {
+      await sendMail({
+        to, replyTo: { email: values.email, name: values.name },
+        subject: `[${site.name}] ${values.subject || `Message for ${dept.title}`}`,
+        text: `${values.message}\n\n— ${values.name} <${values.email}>\nSent from the ${dept.title} contact form on ${Astro.url.host}`,
+      });
     }
     status = 'ok';
   }
 }
+const tel = site.phone.replace(/[^0-9+]/g, '');
+const mapSrc = `https://www.google.com/maps?q=${encodeURIComponent(site.address.replace(/\n/g, ', '))}&output=embed`;
 ---
-<Layout title="Contact" description={page?.summary} active="contact" editUrl={page ? `/admin/pages/${page.id}` : undefined}>
-  <PageHead title={page?.title || 'Contact Us'} lede={page?.summary} crumbs={[{ href: '/', label: 'Home' }, { label: 'Contact' }]} />
-  <div class="wrap pgrid solo">
-    <article class="article" style="max-width:none">
-      <div class="contact-grid">
-        <div>
-          <h2 style="font:800 30px/1 var(--display);text-transform:uppercase;margin:0 0 18px">Send us a message</h2>
-          {status === 'ok' ? (
-            <p class="form-note ok" role="status">Thanks! Your message was sent. We'll get back to you soon.</p>
-          ) : (
-            <form class="cform" method="post">
-              {status === 'err' && <p class="form-note err" role="alert">{errMsg}</p>}
-              <label for="cf-dept">Department / section
-                <select id="cf-dept" name="dept" required>
-                  <option value="">Select a department…</option>
-                  {departments.map((d) => <option value={d.slug} selected={values.dept === d.slug}>{d.title}</option>)}
-                </select>
-                <small>Choose the group most related to your question.</small>
-              </label>
-              <label for="cf-name">Your name<input id="cf-name" name="name" required autocomplete="name" value={values.name} /></label>
-              <label for="cf-email">Your email<input id="cf-email" name="email" type="email" required autocomplete="email" value={values.email} /></label>
-              <label for="cf-subj">Subject<input id="cf-subj" name="subject" value={values.subject} /></label>
-              <label for="cf-msg">Message<textarea id="cf-msg" name="message" rows="6" required placeholder="Tell us more about your question">{values.message}</textarea></label>
-              <div class="hp" aria-hidden="true"><label>Leave this empty<input name="website" tabindex="-1" autocomplete="off" /></label></div>
-              <input type="hidden" name="t" id="cf-t" />
-              <button class="btn btn-primary" type="submit">Send message</button>
-            </form>
-          )}
-        </div>
-        <div class="contact-card prose">
-          {page?.body && <div set:html={page.body} />}
-          {site.address && <><h3>Address</h3><p style="white-space:pre-line">{site.address}</p></>}
-          {site.phone && <><h3>Phone</h3><p><a href={`tel:${site.phone.replace(/[^0-9+]/g, '')}`}>{site.phone}</a></p></>}
-          {site.facebook && <><h3>Follow us</h3><p><a href={site.facebook} target="_blank" rel="noopener">Facebook</a></p></>}
-        </div>
+<Layout title="Contact" description={page?.summary} editLabel="Contact">
+  <section class="block b-orange clip">
+    <Header active="contact" />
+    <div class="phero">
+      <p class="eyebrow">{page?.summary || 'Get in touch with Warsaw Bands.'}</p>
+      <h1 class="display" style="font-size:clamp(76px,15vw,220px);line-height:.86">Say<br />hello.</h1>
+      <img class="cutout" src="/images/tenor-drum.webp" alt="" width="595" height="596" style="right:6%;bottom:10%;width:clamp(130px,24vw,340px);transform:rotate(-8deg)" />
+    </div>
+  </section>
+
+  <section class="block sec" style="padding-top:clamp(40px,5.5vw,80px);padding-bottom:clamp(40px,5.5vw,80px)">
+    <div class="wrap" style="display:flex;flex-wrap:wrap;gap:32px;align-items:flex-start">
+      <div class="form-card" style="flex:1 1 560px;min-width:0">
+        <h2 class="display" style="font-size:clamp(36px,3.6vw,52px)">Send us a message</h2>
+        {status === 'ok' ? (
+          <p class="note ok" role="status">Thanks! Your message was sent. We’ll get back to you soon.</p>
+        ) : (
+          <form method="post" style="display:flex;flex-direction:column;gap:18px">
+            {status === 'err' && <p class="note err" role="alert">{errMsg}</p>}
+            <label class="field">Department / Section
+              <select name="dept" required>
+                <option value="">Select a department…</option>
+                {departments.map((d) => <option value={d.slug} selected={values.dept === d.slug}>{d.title}</option>)}
+              </select>
+            </label>
+            <div class="row">
+              <label class="field">Your name<input name="name" required autocomplete="name" value={values.name} /></label>
+              <label class="field">Your email<input name="email" type="email" required autocomplete="email" value={values.email} /></label>
+            </div>
+            <label class="field">Subject<input name="subject" value={values.subject} /></label>
+            <label class="field">Message<textarea name="message" rows="6" required>{values.message}</textarea></label>
+            <div class="hp" aria-hidden="true"><label>Leave this empty<input name="website" tabindex="-1" autocomplete="off" /></label></div>
+            <input type="hidden" name="t" id="cf-t" />
+            <button class="btn btn-ink" type="submit" style="align-self:flex-start">Send message</button>
+          </form>
+        )}
       </div>
-    </article>
-  </div>
+      <div class="card-ink" style="flex:1 1 340px">
+        <h2>Find us</h2>
+        {site.address && <p style="margin:14px 0 0;font-size:18px;line-height:1.5;font-weight:600;white-space:pre-line">{site.address}</p>}
+        {site.phone && <p style="margin:14px 0 0;font-size:18px;font-weight:600"><a href={`tel:${tel}`}>{site.phone}</a></p>}
+        {site.address && <iframe class="map" src={mapSrc} title="Map to Warsaw Community High School" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>}
+      </div>
+    </div>
+  </section>
 </Layout>
 <script>
   const t = document.getElementById('cf-t') as HTMLInputElement | null;

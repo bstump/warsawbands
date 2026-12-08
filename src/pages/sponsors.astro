@@ -1,18 +1,71 @@
 ---
 import Layout from '../layouts/Layout.astro';
-import PageHead from '../components/PageHead.astro';
-import SponsorTiers from '../components/SponsorTiers.astro';
+import Header from '../components/Header.astro';
 import { getPage, listSponsors } from '../lib/db';
+import { loadDrafts } from '../lib/drafts';
 
-const [page, tiers] = await Promise.all([getPage('system', 'sponsors'), listSponsors()]);
+const editing = !!Astro.locals.user;
+const drafts = await loadDrafts(editing);
+const [pageRaw, tiersRaw] = await Promise.all([getPage('system', 'sponsors'), listSponsors(editing)]);
+const page = pageRaw ? drafts.apply('page', pageRaw) : null;
+const tiers = drafts.all('tier', tiersRaw).map((t) => ({ ...t, sponsors: drafts.all('sponsor', t.sponsors) }));
+const tierList = JSON.stringify(tiers.map((t) => ({ id: t.id, name: t.name })));
 ---
-<Layout title="Sponsors" description={page?.summary} active="sponsors" editUrl="/admin/sponsors">
-  <PageHead title={page?.title || 'Our Sponsors'} lede={page?.summary} crumbs={[{ href: '/', label: 'Home' }, { label: 'Sponsors' }]} />
-  <div class="wrap pgrid solo">
-    <article class="article" style="max-width:none">
-      <SponsorTiers tiers={tiers} />
-      {page?.body && <div class="prose" style="margin-top:36px" set:html={page.body} />}
-      <a class="btn btn-primary back" href="/contact?to=band-boosters">Become a sponsor</a>
-    </article>
-  </div>
+<Layout title="Sponsors" description={page?.summary} editLabel="Sponsors">
+  <section class="block b-orange clip">
+    <Header active="sponsors" />
+    <div class="phero">
+      <p class="eyebrow">Our sponsors</p>
+      <h1 class="display" style="font-size:clamp(76px,15vw,220px);line-height:.86">Thank<br />you.</h1>
+      <img class="cutout" src="/images/trumpet.webp" alt="" width="724" height="599" style="right:3%;bottom:10%;width:clamp(170px,30vw,430px);transform:rotate(8deg) scaleX(-1)" />
+      <p class="lede" data-e={editing && page ? `page:${page.id}:summary` : undefined}>{page?.summary || 'Thank you to the organizations that make our programs possible.'}</p>
+    </div>
+  </section>
+
+  <section class="block sec" style="padding-top:clamp(40px,5vw,72px);padding-bottom:clamp(40px,5vw,72px)">
+    <div class="wrap tiers">
+      {tiers.map((t, ti) => (
+        <div style={t.published ? undefined : 'opacity:.6'}>
+          <div class="tier-head">
+            <h2 class="display" data-e={editing ? `tier:${t.id}:name` : undefined}>{t.name}</h2>
+            <span class="count">{t.sponsors.length} {t.sponsors.length === 1 ? 'sponsor' : 'sponsors'}{!t.published && ' · hidden'}</span>
+            {editing && (
+              <span class="e-tools" style="margin-left:auto">
+                <button type="button" class="e-icon" data-act="tier-move" data-dir="-1" data-ref={`tier:${t.id}`} aria-label={`Move ${t.name} up`}>↑</button>
+                <button type="button" class="e-icon" data-act="tier-move" data-dir="1" data-ref={`tier:${t.id}`} aria-label={`Move ${t.name} down`}>↓</button>
+                <button type="button" class="e-pill" data-act={t.published ? 'hide' : 'show'} data-ref={`tier:${t.id}`}>{t.published ? 'Hide tier' : 'Show tier'}</button>
+                <button type="button" class="e-pill e-danger" data-act="delete" data-ref={`tier:${t.id}`} data-confirm-text={`Delete the ${t.name} tier and its ${t.sponsors.length} sponsors?`}>Delete</button>
+              </span>
+            )}
+          </div>
+          <div class:list={['logos', `t-${Math.min(ti, 3)}`]}>
+            {t.sponsors.map((s) => {
+              const inner = s.logo ? <img src={s.logo} alt={s.name} loading="lazy" /> : <span class="nm">{s.name}</span>;
+              return (
+                <div style={`position:relative;${s.published ? '' : 'opacity:.6'}`}>
+                  {s.url && !editing ? <a class="logo-tile" href={s.url} target="_blank" rel="noopener" title={s.name}>{inner}</a> : <span class="logo-tile" title={s.name}>{inner}</span>}
+                  {editing && (
+                    <span class="e-tools e-on-photo">
+                      {!s.published && <span class="tag tag-ink">{s.is_new ? 'Draft' : 'Hidden'}</span>}
+                      <button type="button" class="e-icon" data-act="sponsor-move" data-dir="-1" data-ref={`sponsor:${s.id}`} aria-label={`Move ${s.name} earlier`}>←</button>
+                      <button type="button" class="e-icon" data-act="sponsor-move" data-dir="1" data-ref={`sponsor:${s.id}`} aria-label={`Move ${s.name} later`}>→</button>
+                      <button type="button" class="e-icon" data-act="sponsor-edit" data-json={JSON.stringify({ id: s.id, name: s.name, url: s.url, logo: s.logo, tier_id: s.tier_id, published: s.published })} data-tiers={tierList} aria-label={`Edit ${s.name}`}>Edit</button>
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+            {editing && <button type="button" class="e-add-card" style="min-height:var(--h,160px)" data-act="add" data-what="sponsor" data-tier={t.id}><span class="display" style="font-size:24px">+ Add sponsor</span><small>Logo, name &amp; link</small></button>}
+          </div>
+        </div>
+      ))}
+      {editing && <button type="button" class="e-add-wide" data-act="add" data-what="tier">+ Add a tier</button>}
+    </div>
+  </section>
+
+  <section class="block b-ink sec" style="text-align:center">
+    <h2 class="display orange-t" style="font-size:clamp(56px,9vw,130px)">Join the<br />roar.</h2>
+    <p style="max-width:560px;margin:24px auto 0;font-size:clamp(17px,1.4vw,20px);line-height:1.5">Interested in supporting Warsaw Bands? Reach out to the Band Boosters to learn about sponsorship.</p>
+    <a class="btn btn-orange" style="margin-top:28px" href="/contact?to=band-boosters">Become a sponsor</a>
+  </section>
 </Layout>

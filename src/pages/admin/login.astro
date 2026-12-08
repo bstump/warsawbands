@@ -1,18 +1,17 @@
 ---
-import AdminLayout from '../../admin/AdminLayout.astro';
+import AuthLayout from '../../layouts/AuthLayout.astro';
 import { login, createSession, userCount } from '../../lib/auth';
-import { str } from '../../admin/util';
 
 if ((await userCount()) === 0) return Astro.redirect('/admin/setup');
-const rawNext = Astro.url.searchParams.get('next') || '/admin';
-const next = rawNext.startsWith('/admin') && !rawNext.startsWith('//') ? rawNext : '/admin';
+const rawNext = Astro.url.searchParams.get('next') || '/';
+const next = rawNext.startsWith('/') && !rawNext.startsWith('//') && !rawNext.startsWith('/admin') ? rawNext : '/';
 if (Astro.locals.user) return Astro.redirect(next);
 
 let error = '';
 let email = '';
 if (Astro.request.method === 'POST') {
   const fd = await Astro.request.formData();
-  email = str(fd, 'email');
+  email = String(fd.get('email') ?? '').trim();
   const user = await login(email, String(fd.get('password') ?? ''));
   if (user) {
     await createSession(user.id, Astro.cookies, Astro.url.protocol === 'https:');
@@ -21,14 +20,19 @@ if (Astro.request.method === 'POST') {
   error = 'That email and password don’t match. Try again.';
 }
 ---
-<AdminLayout title="Sign in" bare>
-  <form method="post" class="box">
-    <img src="/logo.png" alt="Warsaw Bands" />
-    <h1>Site editor</h1>
-    {error && <p class="flash error" role="alert">{error}</p>}
-    <label class="field"><span>Email</span><input type="email" name="email" value={email} required autocomplete="username" autofocus /></label>
-    <label class="field"><span>Password</span><input type="password" name="password" required autocomplete="current-password" /></label>
-    <button class="btn btn-primary" type="submit">Sign in</button>
-    <small class="hint">Forgot your password? Ask another site editor to set a new one for you under Users.</small>
+<AuthLayout title="Sign in">
+  <div class="auth-copy">
+    <a href="/" aria-label="Back to Warsaw Bands"><img src="/images/logo-black.webp" alt="Warsaw Bands" width="660" height="284" style="height:clamp(44px,4vw,60px);width:auto" /></a>
+    <h1 class="display cream-t" style="margin-top:clamp(24px,4vw,48px);font-size:clamp(76px,11vw,160px);line-height:.86">Back-<br />stage.</h1>
+    <p class="lede" style="margin-top:18px">Sign in to edit the site. Once you’re in, every page gets an Edit bar — change text, swap photos and add events right where they live.</p>
+    <img class="cutout" src="/images/trumpet.webp" alt="" width="724" height="599" style="position:static;display:block;margin-top:18px;width:clamp(170px,24vw,340px);transform:rotate(-10deg)" />
+  </div>
+  <form class="auth-form" method="post">
+    <h2>Sign in</h2>
+    {error && <p class="note err" role="alert">{error}</p>}
+    <label class="field">Email<input type="email" name="email" value={email} required autocomplete="username" autofocus /></label>
+    <label class="field">Password<input type="password" name="password" required autocomplete="current-password" /></label>
+    <button class="btn btn-orange" type="submit" style="margin-top:6px">Sign in &amp; edit</button>
+    <p style="margin:4px 0 0;font-size:13px;line-height:1.5;color:#cfc3a0">Forgot your password or need access? Ask a Warsaw Bands admin to send you an invite.</p>
   </form>
-</AdminLayout>
+</AuthLayout>
