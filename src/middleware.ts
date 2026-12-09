@@ -5,6 +5,13 @@ import { getSessionUser, userCount, SESSION_COOKIE } from './lib/auth';
 const OPEN = new Set(['/admin/login', '/admin/setup', '/admin/invite']);
 
 export const onRequest = defineMiddleware(async (ctx, next) => {
+  // www.warsawbands.org → warsawbands.org, keeping the path.
+  if (ctx.url.hostname.startsWith('www.')) {
+    const to = new URL(ctx.url);
+    to.hostname = to.hostname.slice(4);
+    return Response.redirect(to.href, 301);
+  }
+
   const path = ctx.url.pathname.replace(/\/+$/, '') || '/';
   const isAdmin = path === '/admin' || path.startsWith('/admin/');
   const isApi = path.startsWith('/api/admin/') || path.startsWith('/api/edit');

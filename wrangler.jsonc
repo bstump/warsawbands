@@ -8,6 +8,11 @@
 		"directory": "./dist",
 		"binding": "ASSETS"
 	},
+	// warsawbands.org serves the site; www redirects to it (src/middleware.ts).
+	"routes": [
+		{ "pattern": "warsawbands.org", "custom_domain": true },
+		{ "pattern": "www.warsawbands.org", "custom_domain": true }
+	],
 	"observability": {
 		"enabled": true
 	},
