@@ -11,7 +11,7 @@
   --white: #fff;
   --display: 'Anton', 'Impact', 'Arial Narrow Bold', sans-serif;
   --body: 'Archivo', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --frame: clamp(8px, 1.1vw, 16px);
+  --frame: 0px;
   --pad: clamp(18px, 5.5vw, 86px);
   --sec: clamp(48px, 6vw, 88px);
   --r: 24px;
@@ -302,7 +302,7 @@ body.menu-open { overflow: hidden; }
 /* home cutouts */
 .hero-stage h1 { max-width: 5.2em; }
 .hero-trumpet { left: 1%; bottom: 0; width: clamp(150px, 26vw, 380px); transform: rotate(-12deg); }
-.hero-drum { right: 1%; top: -12%; width: clamp(100px, 18vw, 260px); transform: rotate(14deg); }
+.hero-drum { right: 1%; top: 14%; width: clamp(100px, 18vw, 260px); transform: rotate(14deg); }
 .join h2 { max-width: 5.6em; margin: 0 auto; }
 .join-tenor { left: 3%; top: 3%; width: clamp(110px, 19vw, 280px); transform: rotate(-14deg); }
 .join-bass { right: 4%; top: clamp(30px, 16vw, 230px); width: clamp(90px, 15vw, 220px); transform: rotate(11deg); }

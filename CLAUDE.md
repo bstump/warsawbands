@@ -8,7 +8,7 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
 
 - Mockups (all pages, desktop + phone, plus the editing screens) live on a Claude design canvas:
   https://claude.ai/artifact/WjBfKEBGwCuQDPkPVJBxkX — pages "Public site", "Editing & admin", "Shared parts".
-- Inspired by the BOBS site: full-bleed orange blocks inside a cream frame, giant condensed headlines,
+- Inspired by the BOBS site: full-bleed orange and black blocks running edge to edge (Bobbie had the cream frame around the site removed), giant condensed headlines,
   pill buttons with an offset black shadow, instrument photo cutouts overlapping headlines.
 - Colors: orange `#e2571a`, dark orange `#b8460f`, cream `#fbefc4`, black `#111`. Fonts: Anton (display), Archivo (text).
 - Keep the orange/black scheme and the Warsaw Bands tiger logo (`public/logo.png` white, `public/images/logo-black.webp` black).
