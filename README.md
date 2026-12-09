@@ -7,7 +7,7 @@ The website for the Warsaw Community High School bands: [warsawbands.org](https:
   - click any outlined text to change it; click a block of text for the rich-text toolbar; hover a photo to replace it
   - “+ Add” cards create events, lineup pages, volunteer roles, sponsors, tiers, event photos, and lineup-page sections (text, photo gallery, video, button banner)
   - changes save as **drafts** that only signed-in editors see; **Publish** makes them live
-  - the **Manage** panel holds Drafts, contact-form Messages, and (admins only) Users and Settings
+  - the **Manage** panel holds Drafts and (admins only) Users and Settings
 - **Roles:** *Editors* change content. *Admins* also invite and remove people, change roles, and edit site settings. Invites (and password resets) are emailed links that last 7 days.
 
 ## Stack
@@ -16,7 +16,7 @@ The website for the Warsaw Community High School bands: [warsawbands.org](https:
 |---|---|
 | [Astro](https://astro.build) 7 | Renders every page on the server |
 | Cloudflare Workers | Hosting, via `@astrojs/cloudflare` |
-| Cloudflare D1 (`DB`) | Pages, events, sponsors, settings, messages, users |
+| Cloudflare D1 (`DB`) | Pages, events, sponsors, settings, users |
 | Cloudflare R2 (`MEDIA`) | Photos uploaded in the admin, served from `/media/...` |
 | Tiptap | The rich-text editor used when editing a page |
 | Cloudflare Email Sending (`EMAIL`) | Contact-form messages and invite emails |
@@ -58,12 +58,12 @@ Connect this GitHub repo to a Worker in the Cloudflare dashboard (**Workers & Pa
 
 ### Contact form and invite emails (Cloudflare Email Sending)
 
-Every contact-form message is saved under **Manage → Messages**. It's also emailed to the address set privately in that lineup page's **Page settings** (General Inquiry uses the address in **Manage → Settings**). Email addresses are never shown on the public site.
+Contact-form messages are emailed (not stored on the site) to the address set privately in that lineup page's **Page settings** (General Inquiry uses the address in **Manage → Settings**). Email addresses are never shown on the public site.
 
 The `EMAIL` binding and the `EMAIL_FROM` sender are already in `wrangler.jsonc`. To turn sending on:
 
 1. Onboard the domain: `npx wrangler email sending enable warsawbands.org` (or in the dashboard under **Email Service**). The sender address must be on a domain that's onboarded.
-2. Deploy. Until the domain is onboarded, sending is skipped and messages are still saved. Invite links can be copied from the Users tab.
+2. Deploy. Until the domain is onboarded, the contact form shows visitors an error instead of sending (messages aren't stored on the site). Invite links can be copied from the Users tab.
 
 Locally, `wrangler dev` simulates the binding and prints emails to the console instead of sending them.
 

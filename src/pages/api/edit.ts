@@ -7,7 +7,7 @@ import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
 import { saveDraft, validField, cleanValue, publishDrafts, discardDrafts, discardEntityDrafts, listDraftRows, type Entity } from '../../lib/drafts';
 import { getSetting, DEFAULT_SITE, today } from '../../lib/db';
-import { listMessages, setMessageRead, deleteMessage, listUsers, setRole, deleteUser, adminCount, saveSetting, addMedia, deleteMedia, copyMedia, nextSort } from '../../lib/admin-db';
+import { listUsers, setRole, deleteUser, adminCount, saveSetting, addMedia, deleteMedia, copyMedia, nextSort } from '../../lib/admin-db';
 import { sha256, randomToken } from '../../lib/auth';
 import { sendMail, mailReady } from '../../lib/mail';
 import { sanitizeHtml } from '../../lib/sanitize';
@@ -206,11 +206,6 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         await deleteMedia(Number(b.event), id);
         return json({ ok: true });
       }
-
-      /* ---------- messages ---------- */
-      case 'messages': return json({ messages: await listMessages() });
-      case 'message-read': await setMessageRead(id, !!b.read); return json({ ok: true });
-      case 'message-delete': await deleteMessage(id); return json({ ok: true });
 
       /* ---------- users (admins) ---------- */
       case 'users': {

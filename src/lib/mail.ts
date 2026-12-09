@@ -1,6 +1,6 @@
 /**
  * Email via Cloudflare Email Sending. Needs the `EMAIL` send_email binding and the EMAIL_FROM variable
- * (see README). When either is missing, sending is skipped and the message is still saved.
+ * (see README). When either is missing, sending is skipped.
  */
 import { env } from 'cloudflare:workers';
 
@@ -27,9 +27,4 @@ export async function sendMail(m: Mail) {
     console.error('Email failed', err);
     return false;
   }
-}
-
-export async function saveMessage(m: { department: string; name: string; email: string; subject: string; body: string }) {
-  await env.DB.prepare('INSERT INTO messages (department, name, email, subject, body) VALUES (?, ?, ?, ?, ?)')
-    .bind(m.department, m.name, m.email, m.subject, m.body).run();
 }

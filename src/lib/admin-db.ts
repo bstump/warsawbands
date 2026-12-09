@@ -195,21 +195,6 @@ export async function saveSetting(key: string, value: unknown) {
     .bind(key, JSON.stringify(value)).run();
 }
 
-/* ---------------- messages ---------------- */
-
-export interface Message { id: number; department: string; name: string; email: string; subject: string; body: string; is_read: number; created_at: string }
-
-export async function listMessages() {
-  const { results } = await DB().prepare('SELECT * FROM messages ORDER BY created_at DESC, id DESC LIMIT 500').all<Message>();
-  return results;
-}
-export async function setMessageRead(id: number, read: boolean) {
-  await DB().prepare('UPDATE messages SET is_read = ? WHERE id = ?').bind(read ? 1 : 0, id).run();
-}
-export async function deleteMessage(id: number) {
-  await DB().prepare('DELETE FROM messages WHERE id = ?').bind(id).run();
-}
-
 /* ---------------- users ---------------- */
 
 export interface UserRow { id: number; email: string; name: string; role: 'admin' | 'editor'; created_at: string; last_seen: number | null }
@@ -240,19 +225,4 @@ export async function setPassword(id: number, password: string) {
 }
 export async function getPasswordHash(id: number) {
   return (await DB().prepare('SELECT password_hash FROM users WHERE id = ?').bind(id).first<{ password_hash: string }>())?.password_hash ?? '';
-}
-
-/* ---------------- dashboard ---------------- */
-
-export async function dashboardCounts() {
-  const t = today();
-  const [a, b, c] = await DB().batch([
-    DB().prepare('SELECT SUM(date >= ?) AS upcoming, SUM(date < ?) AS past FROM events').bind(t, t),
-    DB().prepare('SELECT COUNT(*) AS n FROM sponsors'),
-    DB().prepare('SELECT SUM(is_read = 0) AS unread, COUNT(*) AS total FROM messages'),
-  ]);
-  const ev = (a.results[0] ?? {}) as { upcoming: number; past: number };
-  const sp = (b.results[0] ?? {}) as { n: number };
-  const ms = (c.results[0] ?? {}) as { unread: number; total: number };
-  return { upcoming: ev.upcoming ?? 0, past: ev.past ?? 0, sponsors: sp.n ?? 0, unread: ms.unread ?? 0, messages: ms.total ?? 0 };
 }

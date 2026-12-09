@@ -1,7 +1,7 @@
-/* The Manage panel: things with no page of their own — drafts, messages, users, settings. */
+/* The Manage panel: things with no page of their own — drafts, users, settings. */
 import { api, esc } from './api';
 
-type Tab = 'drafts' | 'messages' | 'users' | 'settings';
+type Tab = 'drafts' | 'users' | 'settings';
 let panel: HTMLElement | null = null;
 
 const when = (s: string) => {
@@ -21,7 +21,7 @@ export function openManage(isAdmin: boolean, setCount: (n: number) => void, star
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-modal', 'true');
   panel.setAttribute('aria-label', 'Manage');
-  const tabs: [Tab, string][] = [['drafts', 'Drafts'], ['messages', 'Messages'], ...(isAdmin ? [['users', 'Users'], ['settings', 'Settings']] as [Tab, string][] : [])];
+  const tabs: [Tab, string][] = [['drafts', 'Drafts'], ...(isAdmin ? [['users', 'Users'], ['settings', 'Settings']] as [Tab, string][] : [])];
   panel.innerHTML = `
     <div class="mhead">
       <div class="mhead-top"><h2>Manage</h2><button type="button" class="mclose" aria-label="Close panel"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="3" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
@@ -74,34 +74,6 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
     el.querySelectorAll<HTMLElement>('[data-show]').forEach((b) => b.addEventListener('click', async () => { await api('show', { ref: b.dataset.show }); ctx.reload(); }));
   },
 
-  async messages(el, ctx) {
-    const { messages } = await api<{ messages: any[] }>('messages');
-    const depts = [...new Set(messages.map((m) => m.department))];
-    const unread = messages.filter((m) => !m.is_read).length;
-    let filter = '';
-    const draw = () => {
-      const list = messages.filter((m) => !filter || m.department === filter);
-      el.innerHTML = `
-        <div class="chips" style="margin-top:0">${['', ...depts].map((d) => `<button type="button" class="e-pill" data-f="${esc(d)}" style="${d === filter ? 'background:#111;color:#fbefc4' : ''}">${d ? esc(d) : `All${unread ? ` · ${unread} unread` : ''}`}</button>`).join('')}</div>
-        ${list.length ? `<ul class="mlist">${list.map((m) => `
-          <li class="mitem">${m.is_read ? '' : '<span class="unread" aria-label="Unread"></span>'}
-            <span class="grow"><small style="font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:#8a3409">${esc(m.department)} · ${esc(when(m.created_at))}</small><strong>${esc(m.subject || '(no subject)')}</strong><small>From ${esc(m.name)} &lt;${esc(m.email)}&gt;</small></span>
-            <details data-id="${m.id}"><summary style="cursor:pointer;font-weight:700">Read message</summary><p>${esc(m.body)}</p>
-              <span class="mrow"><a class="e-pill" href="mailto:${esc(m.email)}?subject=${encodeURIComponent('Re: ' + (m.subject || 'Your message to Warsaw Bands'))}">Reply by email</a>
-              <button type="button" class="e-pill" data-read="${m.id}" data-v="${m.is_read ? 0 : 1}">${m.is_read ? 'Mark unread' : 'Mark read'}</button>
-              <button type="button" class="e-pill e-danger" data-del="${m.id}">Delete</button></span></details></li>`).join('')}</ul>` : '<p class="mnote">No messages yet.</p>'}
-        <p class="mnote">Each message is also emailed to the address set on that section’s page (Page settings) when email sending is turned on.</p>`;
-      el.querySelectorAll<HTMLElement>('[data-f]').forEach((b) => b.addEventListener('click', () => { filter = b.dataset.f!; draw(); }));
-      el.querySelectorAll<HTMLDetailsElement>('details[data-id]').forEach((d) => d.addEventListener('toggle', async () => {
-        const m = messages.find((x) => x.id === Number(d.dataset.id));
-        if (d.open && m && !m.is_read) { m.is_read = 1; await api('message-read', { ref: `message:${m.id}`, read: true }); }
-      }));
-      el.querySelectorAll<HTMLElement>('[data-read]').forEach((b) => b.addEventListener('click', async () => { await api('message-read', { ref: `message:${b.dataset.read}`, read: b.dataset.v === '1' }); ctx.reload(); }));
-      el.querySelectorAll<HTMLElement>('[data-del]').forEach((b) => b.addEventListener('click', async () => { if (confirm('Delete this message?')) { await api('message-delete', { ref: `message:${b.dataset.del}` }); ctx.reload(); } }));
-    };
-    draw();
-  },
-
   async users(el, ctx) {
     const { users, invites, me, mail } = await api<{ users: any[]; invites: any[]; me: number; mail: boolean }>('users');
     el.innerHTML = `
@@ -148,12 +120,12 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
         <label class="field">Facebook page<input name="facebook" value="${esc(site.facebook)}" inputmode="url"></label>
         <div class="mitem" style="display:block">
           <strong>Contact form routing</strong>
-          <p class="mnote">Each section’s address is set privately in that page’s <strong>Page settings</strong> and never shown on the site.${mail ? ' Messages are sent with Cloudflare Email Sending.' : ''}</p>
+          <p class="mnote">Each section’s address is set privately in that page’s <strong>Page settings</strong> and never shown on the site.${mail ? ' Messages are sent with Cloudflare Email Sending.' : ''} Messages are emailed only, not saved on the site.</p>
           <label class="field" style="margin-top:10px">General Inquiry goes to<input type="email" name="general_email" value="${esc(site.general_email ?? '')}" placeholder="name@warsawbands.org"></label>
           <div style="display:grid;grid-template-columns:1fr auto;gap:6px 12px;margin-top:12px;font-size:13px;align-items:center">
             ${routing.map((r) => `<a href="/about/${esc(r.slug)}" style="font-weight:700">${esc(r.title)}</a><span style="font-weight:800;color:${r.contact_email ? '#2f6b3a' : '#9b1c1c'}">${r.contact_email ? '✓ Set' : 'Missing — add on page'}</span>`).join('')}
           </div>
-          <p class="mnote" style="font-weight:700;color:${mail ? '#2f6b3a' : '#8a3409'}">${mail ? '● Cloudflare Email Sending connected' : '● Email sending not set up yet — messages are saved here in Messages. See the README to turn it on.'}</p>
+          <p class="mnote" style="font-weight:700;color:${mail ? '#2f6b3a' : '#8a3409'}">${mail ? '● Cloudflare Email Sending connected' : '● Email sending not set up yet — the contact form can’t send messages until it is. See the README to turn it on.'}</p>
         </div>
         <button class="btn btn-ink btn-sm" type="submit" style="align-self:flex-start">Save settings</button>
       </form>`;
