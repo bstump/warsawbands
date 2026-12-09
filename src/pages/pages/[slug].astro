@@ -16,7 +16,7 @@ const updated = new Date(page.updated_at.replace(' ', 'T') + 'Z').toLocaleDateSt
 ---
 <Layout title={page.title} description={page.summary || excerpt(page.body)} editLabel={page.title}>
   <section class="block b-orange">
-    <Header />
+    <Header active={page.slug === 'raffle-house-rules' ? 'raffle' : undefined} />
     <div class="phero" style="padding-bottom:clamp(32px,4vw,56px)">
       <p class="eyebrow">Last updated: {updated}</p>
       <h1 class="display" style="font-size:clamp(60px,10vw,150px)" data-e={editing ? `${ref}:title` : undefined}>{page.title}</h1>

@@ -2,7 +2,7 @@
 import { listPages } from '../lib/db';
 
 interface Props {
-  /** events | ensembles | sponsors | volunteers | contact | home */
+  /** events | ensembles | sponsors | volunteers | raffle | contact | home */
   active?: string;
   /** slug of the current lineup page */
   activeAbout?: string;
@@ -14,6 +14,7 @@ const nav = [
   { id: 'ensembles', label: 'Ensembles' },
   { id: 'sponsors', label: 'Sponsors', href: '/sponsors' },
   { id: 'volunteers', label: 'Volunteers', href: '/volunteers' },
+  { id: 'raffle', label: 'Raffle House Rules', href: '/pages/raffle-house-rules' },
   { id: 'contact', label: 'Contact', href: '/contact' },
 ];
 const short = (t: string) => t.replace(/ Ensemble$/, '').replace(/^Band /, '').replace(/ Band$/, '');
