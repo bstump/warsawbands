@@ -5,7 +5,7 @@
 import { env } from 'cloudflare:workers';
 
 interface Addr { email: string; name?: string }
-interface Mail { to: string; subject: string; text: string; html?: string; replyTo?: Addr }
+interface Mail { to: string; subject: string; text: string; html?: string; replyTo?: Addr; fromName?: string }
 
 export function mailReady() {
   const e = env as unknown as Record<string, unknown>;
@@ -18,7 +18,7 @@ export async function sendMail(m: Mail) {
   if (!e.EMAIL || !e.EMAIL_FROM) return false;
   try {
     await e.EMAIL.send({
-      to: m.to, from: { email: e.EMAIL_FROM, name: 'Warsaw Bands website' },
+      to: m.to, from: { email: e.EMAIL_FROM, name: m.fromName || 'Warsaw Bands website' },
       ...(m.replyTo ? { replyTo: m.replyTo } : {}),
       subject: m.subject, text: m.text, ...(m.html ? { html: m.html } : {}),
     });

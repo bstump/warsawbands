@@ -3,6 +3,7 @@ import Layout from '../layouts/Layout.astro';
 import Header from '../components/Header.astro';
 import { getPage, listPages, getSetting, DEFAULT_SITE } from '../lib/db';
 import { sendMail } from '../lib/mail';
+import { contactEmail } from '../lib/contact-email';
 
 const [page, about, site] = await Promise.all([getPage('system', 'contact'), listPages('about'), getSetting('site', DEFAULT_SITE)]);
 const departments = [
@@ -25,11 +26,8 @@ if (Astro.request.method === 'POST') {
   else {
     // Messages are emailed only (not stored), so tell the visitor if it didn't go out.
     const to = dept.email || site.general_email;
-    const sent = !!to && await sendMail({
-      to, replyTo: { email: values.email, name: values.name },
-      subject: `[${site.name}] ${values.subject || `Message for ${dept.title}`}`,
-      text: `${values.message}\n\n— ${values.name} <${values.email}>\nSent from the ${dept.title} contact form on ${Astro.url.host}`,
-    });
+    const mail = contactEmail({ dept: dept.title, name: values.name, email: values.email, subject: values.subject, message: values.message, origin: Astro.url.origin });
+    const sent = !!to && await sendMail({ to, replyTo: { email: values.email, name: values.name }, ...mail });
     if (sent) status = 'ok';
     else { status = 'err'; errMsg = `Sorry, your message couldn’t be sent right now. Please try again later${site.phone ? ` or call us at ${site.phone}` : ''}.`; }
   }

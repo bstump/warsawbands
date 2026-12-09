@@ -46,6 +46,8 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   No "Pick a section" box, no "your message goes straight to…" confirmation, no helper text under the dropdown.
 - Lineup page "Message <ensemble>" buttons open `/contact?to=<slug>` with the department preselected.
 - Lineup pages can be expanded with sections (`page_sections`: text, gallery, video, button; presets like Directors & staff).
+- Contact-form emails use a styled template (`src/lib/contact-email.ts`; mockups on canvas page "Emails"): sender
+  "<visitor> via Warsaw Bands", subject "<group>: <subject>", orange header with the group name, Reply goes to the visitor.
 - Email sending uses **Cloudflare Email Sending**: `send_email` binding `EMAIL` + `EMAIL_FROM` in `wrangler.jsonc` (`src/lib/mail.ts`).
   Messages are NOT stored (table dropped in migration 0004); if sending fails, the form shows the visitor an error with the phone number.
 - Sponsor tiers (from the data): Partners, Roaring Tiger, Champion, Fan.
