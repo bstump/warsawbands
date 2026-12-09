@@ -14,8 +14,13 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
 - Keep the orange/black scheme and the Warsaw Bands tiger logo (`public/logo.png` white, `public/images/logo-black.webp` black).
 - Cutouts in `public/images/` were cut from the band's own photos (trumpet from the Holiday Concert image, drums from the drumline photo).
   Bobbie asked that cutouts not cover the headline text — keep them small and off to the sides, especially on phones.
-- Every page must work on phones. On desktop the header shows nav links; on phones it shows only the MENU button,
-  which opens a full-screen menu (never both).
+- Every page must work on phones. On desktop (1100px and up) the header shows nav links; below that it shows only
+  the MENU button, which opens a full-screen menu (never both). Menu order: Events, Ensembles, Sponsors, Volunteers,
+  Raffle House Rules (`/pages/raffle-house-rules`), Contact.
+- **Share (OG) images for lineup pages** (`src/lib/og.ts`, `/og/about/<slug>.png`): one 1200×630 template filled from the
+  published title, summary and header photo, so new pages get one automatically; tenor drum cutout when there's no photo.
+  Drawn by Cloudflare Browser Rendering (`BROWSER` binding), stored in R2 as `og/about/<slug>-<hash>.png`; the hash
+  changes when the content does. Bump `TEMPLATE` in og.ts after changing the look. Mockups: canvas page "Share images".
 - All styles are in `src/styles/global.css` (public) and `src/edit/edit.css` (editor UI only).
 
 ## How editing works (no separate admin area)

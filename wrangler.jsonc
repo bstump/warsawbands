@@ -25,6 +25,8 @@
 	// onboarded to Email Service: npx wrangler email sending enable warsawbands.org
 	"send_email": [{ "name": "EMAIL" }],
 	"vars": { "EMAIL_FROM": "website@warsawbands.org" },
+	// Headless browser that draws the link-preview (OG) images for lineup pages.
+	"browser": { "binding": "BROWSER" },
 	"r2_buckets": [
 		{
 			"binding": "MEDIA",

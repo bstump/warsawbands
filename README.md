@@ -17,7 +17,8 @@ The website for the Warsaw Community High School bands: [warsawbands.org](https:
 | [Astro](https://astro.build) 7 | Renders every page on the server |
 | Cloudflare Workers | Hosting, via `@astrojs/cloudflare` |
 | Cloudflare D1 (`DB`) | Pages, events, sponsors, settings, users |
-| Cloudflare R2 (`MEDIA`) | Photos uploaded in the admin, served from `/media/...` |
+| Cloudflare R2 (`MEDIA`) | Photos uploaded in the admin, served from `/media/...`, and the stored share images |
+| Cloudflare Browser Rendering (`BROWSER`) | Draws the share (link-preview) image for each lineup page |
 | Tiptap | The rich-text editor used when editing a page |
 | Cloudflare Email Sending (`EMAIL`) | Contact-form messages and invite emails |
 

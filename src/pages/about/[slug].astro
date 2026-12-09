@@ -4,6 +4,7 @@ import Header from '../../components/Header.astro';
 import { getPage, listPages, listEvents, listSections, sectionData } from '../../lib/db';
 import { loadDrafts } from '../../lib/drafts';
 import { fmtShort, fmtTime, excerpt } from '../../lib/format';
+import { ogImagePath } from '../../lib/og';
 
 const editing = !!Astro.locals.user;
 const raw = await getPage('about', Astro.params.slug!, editing);
@@ -18,6 +19,8 @@ const sections = drafts.all('section', sectionsRaw).map((s) => ({ ...s, d: secti
 const others = siblings.filter((s) => s.id !== page.id && s.published && s.slug !== 'band-boosters').slice(0, 3);
 const ref = `page:${page.id}`;
 const words = page.title.split(' ');
+// Link-preview card from the published title, summary and photo (drafts don't change it until Publish).
+const ogImage = await ogImagePath(raw);
 const ytId = (u = '') => /(?:youtu\.be\/|v=|embed\/|shorts\/)([\w-]{11})/.exec(u)?.[1];
 const BLOCKS = [
   ['text', 'Text', 'A heading and paragraphs', ''],
@@ -31,7 +34,7 @@ const BLOCKS = [
 ];
 const sectionLabel = { text: 'Text', gallery: 'Photo gallery', video: 'Video', button: 'Button banner' } as const;
 ---
-<Layout title={page.title} description={page.summary || excerpt(page.body)} image={page.hero_image} editLabel={`Lineup page · ${page.title}`}>
+<Layout title={page.title} description={page.summary || excerpt(page.body)} image={ogImage} imageIsCard editLabel={`Lineup page · ${page.title}`}>
   <section class="block b-orange clip">
     <Header active="ensembles" activeAbout={page.slug} />
     <div style="padding:clamp(8px,2vw,24px) var(--pad) 0">
