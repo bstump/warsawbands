@@ -1,0 +1,62 @@
+# Warsaw Bands website — notes for Claude
+
+Website for Warsaw Community High School Bands (warsawbands.org), Warsaw, Indiana.
+Owner: Bobbie. Astro 7 + Cloudflare Workers, D1 database (`DB`), R2 for uploads (`MEDIA`).
+See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and deploy.
+
+## Design (the "Bold" direction)
+
+- Mockups (all pages, desktop + phone, plus the editing screens) live on a Claude design canvas:
+  https://claude.ai/artifact/WjBfKEBGwCuQDPkPVJBxkX — pages "Public site", "Editing & admin", "Shared parts".
+- Inspired by the BOBS site: full-bleed orange blocks inside a cream frame, giant condensed headlines,
+  pill buttons with an offset black shadow, instrument photo cutouts overlapping headlines.
+- Colors: orange `#e2571a`, dark orange `#b8460f`, cream `#fbefc4`, black `#111`. Fonts: Anton (display), Archivo (text).
+- Keep the orange/black scheme and the Warsaw Bands tiger logo (`public/logo.png` white, `public/images/logo-black.webp` black).
+- Cutouts in `public/images/` were cut from the band's own photos (trumpet from the Holiday Concert image, drums from the drumline photo).
+  Bobbie asked that cutouts not cover the headline text — keep them small and off to the sides, especially on phones.
+- Every page must work on phones. On desktop the header shows nav links; on phones it shows only the MENU button,
+  which opens a full-screen menu (never both).
+- All styles are in `src/styles/global.css` (public) and `src/edit/edit.css` (editor UI only).
+
+## How editing works (no separate admin area)
+
+- Sign in at `/admin/login`. Signed-in users browse the normal pages with an **Edit bar** (`src/edit/EditBar.astro`).
+- Markup hooks rendered by pages only for editors: `data-e` (inline text), `data-e-rich` (Tiptap rich text),
+  `data-e-img` (photo replace/remove), `data-e-input` (page settings inputs), `data-section` + `data-sf*` (lineup page sections),
+  `data-act` (add / hide / show / delete / move / dialogs). Client code: `src/edit/edit.ts`, `manage.ts`, `rte.ts`.
+- One API endpoint: `POST /api/edit` with `{ action, ... }` (`src/pages/api/edit.ts`).
+- **Drafts:** text/photo/field edits save to the `drafts` table (`src/lib/drafts.ts`). Editors see pages with drafts applied
+  (`loadDrafts(editing)` → `drafts.apply/all/setting`). **Publish** copies drafts into the real tables.
+  New items are created hidden (`published = 0`) with a `_publish` draft.
+- Live immediately (not drafted): hide/show, delete, reorder, event photos + captions, site settings. Bobbie hasn't asked to change this.
+- **Manage panel:** Drafts, Messages (contact form inbox), Users and Settings (admins only).
+- **Roles:** `admin` (manage users + settings) and `editor` (content only). Invites are emailed links (`/admin/invite?token=…`, 7 days);
+  inviting an existing user works as a password reset. First account via `/admin/setup` + `ADMIN_SETUP_KEY`.
+
+## Content decisions Bobbie made
+
+- **No email addresses on the public site** (spam). That includes the contact page and the Volunteers page.
+- Each lineup (About) page has a private **"Messages go to"** email (`pages.contact_email`), set in Page settings on that page.
+- Contact form: the department dropdown decides where the message goes; General Inquiry uses `site.general_email` (Manage → Settings).
+  No "Pick a section" box, no "your message goes straight to…" confirmation, no helper text under the dropdown.
+- Lineup page "Message <ensemble>" buttons open `/contact?to=<slug>` with the department preselected.
+- Lineup pages can be expanded with sections (`page_sections`: text, gallery, video, button; presets like Directors & staff).
+- Email sending uses **Cloudflare Email Sending**: `send_email` binding `EMAIL` + `EMAIL_FROM` in `wrangler.jsonc` (`src/lib/mail.ts`).
+  Messages are always saved to the `messages` table even if sending is off.
+- Sponsor tiers (from the data): Partners, Roaring Tiger, Champion, Fan.
+- Content was copied from the old site into `migrations/0002_content.sql`; `0003_on_page_editing.sql` adds roles, invites, drafts, sections.
+
+## Status (as of Dec 8, 2026)
+
+- Done and pushed to GitHub `main` (commit 152601d): redesign of every page, on-page editing, roles/invites, migration 0003.
+  Tested locally with `wrangler dev` (desktop + phone screenshots, editing flow in a real browser).
+- Not done yet:
+  1. Onboard `warsawbands.org` in Cloudflare Email Service so contact/invite emails send. If deploy fails because email
+     isn't set up, temporarily remove the `send_email` line from `wrangler.jsonc`.
+  2. First deploy: `npm run deploy` (also applies D1 migrations remotely).
+- Possible follow-ups: make hide/delete/reorder wait for Publish; a real map embed key if Google's keyless embed is ever blocked.
+
+## Working with Bobbie
+
+- Work on `main` (Bobbie doesn't want a separate branch). Bobbie commits/pushes from VS Code.
+- Keep the mockups and the built site in sync when the design changes.
