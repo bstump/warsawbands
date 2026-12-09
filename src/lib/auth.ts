@@ -68,7 +68,7 @@ export async function userCount() {
 
 /** Check an email + password. Failed attempts are slowed down to blunt password guessing. */
 export async function login(email: string, password: string) {
-  const user = await env.DB.prepare('SELECT id, email, name, password_hash FROM users WHERE email = ?')
+  const user = await env.DB.prepare('SELECT id, email, name, password_hash FROM users WHERE email = ? COLLATE NOCASE')
     .bind(email.trim()).first<{ id: number; email: string; name: string; password_hash: string }>();
   // Hash even for unknown emails so response time doesn't reveal which accounts exist.
   const ok = user ? await verifyPassword(password, user.password_hash) : (await hashPassword(password), false);
