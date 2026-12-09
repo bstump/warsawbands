@@ -23,7 +23,6 @@ export function contactEmail(m: ContactMessage) {
     timeZone: 'America/Indiana/Indianapolis', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
   }).replace(/, (\d+:\d+)/, ' at $1');
   const host = new URL(m.origin).host;
-  const mailto = `mailto:${encodeURIComponent(m.email)}?subject=${encodeURIComponent(`Re: ${topic}`)}`;
   const preview = m.message.replace(/\s+/g, ' ').slice(0, 140);
   const deptSize = m.dept.length > 16 ? 44 : 60;
   const font = "Archivo, 'Helvetica Neue', Helvetica, Arial, sans-serif";
@@ -60,11 +59,7 @@ export function contactEmail(m: ContactMessage) {
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:16px"><tr>
 <td style="background:#fbefc4;border-radius:14px;padding:20px 22px;font-family:${font};font-size:17px;line-height:1.55;color:#111111">${esc(m.message).replace(/\r?\n/g, '<br>')}</td>
 </tr></table>
-<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:28px auto 0"><tr>
-<td style="background:#111111;border-radius:999px;border-right:4px solid #e2571a;border-bottom:4px solid #e2571a">
-<a href="${mailto}" style="display:inline-block;padding:15px 30px;font-family:${font};font-weight:800;font-size:17px;color:#fbefc4;text-decoration:none">Reply to ${esc(first)} &rarr;</a>
-</td></tr></table>
-<p style="margin:12px 0 0;text-align:center;font-size:14px;color:#555555">Or just hit Reply. Your answer goes straight to ${esc(first)}.</p>
+<p style="margin:24px 0 0;text-align:center;font-size:16px;font-weight:700;color:#111111">To answer, just hit Reply. It goes straight to ${esc(first)}.</p>
 </td></tr>
 <tr><td class="px" style="background:#111111;padding:18px 36px;font-family:${font};font-size:13px;line-height:1.5;color:#fbefc4;border-radius:0 0 19px 19px">
 Sent from the <b>${esc(m.dept)}</b> contact form on <a href="${m.origin}/contact" style="color:#fbefc4">${esc(host)}</a> &middot; ${esc(when)}<br>
