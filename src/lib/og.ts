@@ -12,7 +12,7 @@ import puppeteer from '@cloudflare/puppeteer';
 import type { Page } from './db';
 
 /** Bump when the template's look changes, so every image is redrawn. */
-const TEMPLATE = 1;
+const TEMPLATE = 2;
 const W = 1200;
 const H = 630;
 
@@ -72,7 +72,7 @@ export async function ogCardHtml(page: Pick<Page, 'title' | 'summary' | 'hero_im
 html,body{margin:0;width:${W}px;height:${H}px;overflow:hidden}
 .card{position:relative;width:${W}px;height:${H}px;background:#e2571a;color:#111;font-family:'Archivo',system-ui,sans-serif}
 .left{position:absolute;left:0;top:0;bottom:0;width:640px;box-sizing:border-box;padding:56px 0 52px 64px;display:flex;flex-direction:column;justify-content:space-between}
-.logo{width:158px;height:68px;display:block}
+.logo{width:209px;height:90px;display:block}
 .text{display:flex;flex-direction:column;gap:14px}
 .kicker{margin:0;font-weight:800;font-size:22px;line-height:1.2;text-transform:uppercase;letter-spacing:.1em}
 h1{margin:0;font-family:'Anton',Impact,sans-serif;font-weight:400;font-size:${size}px;line-height:.88;color:#fbefc4;text-transform:uppercase;overflow-wrap:anywhere}
