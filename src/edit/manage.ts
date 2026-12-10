@@ -118,8 +118,8 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
       <p class="mnote" style="margin:0 0 14px;font-weight:700">Only admins see this tab. Events from the band’s ParentSquare calendar come in hidden, and an editor approves the ones that should show on the site.</p>
       <form data-cal style="display:flex;flex-direction:column;gap:14px">
         <label class="field">ParentSquare calendar link<input name="feed_url" value="${esc(s.feed_url)}" placeholder="webcal://www.parentsquare.com/…/calendar.ics" inputmode="url"><small>In ParentSquare: Calendar → Subscribe, then copy the link. Keep it private.</small></label>
-        <fieldset class="mitem" style="display:block;border:0;margin:0">
-          <legend style="font-weight:800;padding:0">Which kinds of events to bring in</legend>
+        <fieldset class="mitem" style="display:block;border:0;margin:0;min-width:0" aria-labelledby="cal-kinds">
+          <p id="cal-kinds" style="margin:0;font-weight:800">Which kinds of events to bring in</p>
           <p class="mnote">Sorted by words in each event’s title. Numbers are upcoming events in the calendar at the last check.</p>
           <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px 16px;margin-top:10px">
             ${kinds.map((k) => `<label style="display:flex;align-items:center;gap:10px;min-height:40px;font-size:15px;cursor:pointer"><input type="checkbox" name="kinds" value="${k.id}" ${s.kinds.includes(k.id) ? 'checked' : ''} style="width:20px;height:20px;accent-color:#e2571a"><span>${esc(k.label)}${counts[k.id] ? ` <b style="color:#8a3409">${counts[k.id]}</b>` : ''}</span></label>`).join('')}

@@ -86,6 +86,7 @@ const title = { upcoming: 'Coming up', all: 'All events', past: 'Past events' }[
                 e.sync_state === 'pending' ? (
                   <span class="e-tools">
                     <button type="button" class="e-icon e-approve" data-act="show" data-ref={`event:${e.id}`} aria-label={`Approve ${e.title}`}>Approve</button>
+                    <a class="e-icon" href={`/events/${e.slug}?edit=details`} aria-label={`Edit ${e.title}`}>Edit</a>
                     <button type="button" class="e-icon" data-act="dismiss" data-ref={`event:${e.id}`} aria-label={`Dismiss ${e.title}`}>Dismiss</button>
                   </span>
                 ) : (

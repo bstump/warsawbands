@@ -217,6 +217,12 @@ function sponsorEdit(s: any, tiers: { id: number; name: string }[]) {
   });
 }
 
+/* ?edit=details (from a card's Edit link) opens the event's "Edit date, time & place" box right away. */
+if (new URLSearchParams(location.search).get('edit') === 'details') {
+  history.replaceState(null, '', location.pathname + location.hash);
+  queueMicrotask(() => document.querySelector<HTMLElement>('[data-act="event-details"]')?.click());
+}
+
 /* ---------- buttons ---------- */
 const MOVE: Record<string, true> = { 'page-move': true, 'sponsor-move': true, 'tier-move': true, 'section-move': true, 'media-move': true };
 document.addEventListener('click', async (e) => {
