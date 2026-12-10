@@ -328,3 +328,5 @@ body.menu-open { overflow: hidden; }
   .date-card .go-dot { display: none; }
   .ev-hero-art img { max-height: 420px; }
 }
+/* Event page: ensemble tag, "Past event" and the editor's Published/Approve pill share one height. */
+.ev-tags .tag, .ev-tags .e-pill { box-sizing: border-box; height: 40px; min-height: 40px; display: inline-flex; align-items: center; border: 2px solid var(--ink); }

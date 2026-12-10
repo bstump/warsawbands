@@ -37,7 +37,7 @@ const img = event.image || event.page_image;
     <div class="ev-hero">
       <div class="ev-hero-main">
         <a class="crumb" href={isPast ? '/events?when=past' : '/events'}>← {isPast ? 'Past events' : 'All events'}</a>
-        <div style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:22px">
+        <div class="ev-tags" style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:22px">
           {groupTitle && <a class="tag tag-ink" href={`/about/${groupSlug}`} style="text-decoration:none">{groupTitle}</a>}
           {isPast && <span class="tag" style="background:var(--cream)">Past event</span>}
           {editing && (
