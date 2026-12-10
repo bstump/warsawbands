@@ -10,12 +10,13 @@ const drafts = await loadDrafts(editing);
 const q = Astro.url.searchParams.get('when');
 const when: 'upcoming' | 'past' | 'all' = q === 'past' ? 'past' : q === 'all' ? 'all' : 'upcoming';
 const [pageRaw, upRaw, pastRaw] = await Promise.all([
-  getPage('system', 'events'), listEvents({ when: 'upcoming', hidden: editing }), listEvents({ when: 'past', hidden: editing }),
+  getPage('system', 'events'), listEvents({ when: 'upcoming', hidden: editing, pending: editing }), listEvents({ when: 'past', hidden: editing }),
 ]);
 const page = pageRaw ? drafts.apply('page', pageRaw) : null;
 const upcoming = drafts.all('event', upRaw);
 const past = drafts.all('event', pastRaw);
 const next = upcoming.find((e) => e.published);
+const waiting = editing ? upcoming.filter((e) => e.sync_state === 'pending').length : 0;
 const list = when === 'past' ? past : when === 'all' ? [...upcoming, ...past] : upcoming.filter((e) => e !== next);
 const isPast = (e: typeof list[number]) => past.includes(e);
 const feed = new URL('/events.ics', Astro.site ?? Astro.url);
@@ -60,6 +61,15 @@ const title = { upcoming: 'Coming up', all: 'All events', past: 'Past events' }[
   <section class="block sec" style="padding-left:clamp(12px,4.5vw,70px);padding-right:clamp(12px,4.5vw,70px)">
     <div class="wrap">
       <h2 class="display big" style="margin-bottom:28px">{title}</h2>
+      {editing && waiting > 0 && when !== 'past' && (
+        <div class="e-sync-note">
+          <p><strong>{waiting} {waiting === 1 ? 'event' : 'events'} from the ParentSquare calendar {waiting === 1 ? 'is' : 'are'} waiting for approval.</strong> They’re faded below and visitors can’t see them yet. Approve the ones you want on the site, or dismiss the rest.</p>
+          <div class="btns">
+            <button type="button" class="btn btn-ink btn-sm" data-act="approve-all" data-confirm-text={`Approve all ${waiting} waiting events? They’ll show on the site right away.`}>Approve all {waiting}</button>
+            <button type="button" class="btn btn-cream btn-sm" data-act="calendar-sync">Check ParentSquare now</button>
+          </div>
+        </div>
+      )}
       {list.length === 0 && !editing && <p class="empty">{when === 'past' ? 'No past events yet.' : 'No more upcoming events right now. Check back soon!'}</p>}
       <div class="ev-grid">
         {editing && when !== 'past' && (
@@ -73,14 +83,23 @@ const title = { upcoming: 'Coming up', all: 'All events', past: 'Past events' }[
             <div class="dt"><small>{fmtMon(e.date)}</small><b>{fmtDay(e.date)}</b></div>
             <div class="flag">
               {editing ? (
-                <span class="e-tools">
-                  {!e.published && <span class="tag tag-ink">{e.is_new ? 'Draft' : 'Hidden'}</span>}
-                  <button type="button" class="e-icon" data-act={e.published ? 'hide' : 'show'} data-ref={`event:${e.id}`} aria-label={e.published ? `Hide ${e.title}` : `Show ${e.title}`}>{e.published ? 'Hide' : 'Show'}</button>
-                  <button type="button" class="e-icon" data-act="delete" data-ref={`event:${e.id}`} aria-label={`Delete ${e.title}`}>Delete</button>
-                </span>
+                e.sync_state === 'pending' ? (
+                  <span class="e-tools">
+                    <button type="button" class="e-icon e-approve" data-act="show" data-ref={`event:${e.id}`} aria-label={`Approve ${e.title}`}>Approve</button>
+                    <button type="button" class="e-icon" data-act="dismiss" data-ref={`event:${e.id}`} aria-label={`Dismiss ${e.title}`}>Dismiss</button>
+                  </span>
+                ) : (
+                  <span class="e-tools">
+                    {!e.published && e.sync_state !== 'removed' && <span class="tag tag-ink">{e.is_new ? 'Draft' : 'Hidden'}</span>}
+                    <button type="button" class="e-icon" data-act={e.published ? 'hide' : 'show'} data-ref={`event:${e.id}`} aria-label={e.published ? `Hide ${e.title}` : `Show ${e.title}`}>{e.published ? 'Hide' : 'Show'}</button>
+                    <button type="button" class="e-icon" data-act="delete" data-ref={`event:${e.id}`} aria-label={`Delete ${e.title}`}>Delete</button>
+                  </span>
+                )
               ) : isPast(e) && <span class="tag tag-ink">Past</span>}
             </div>
             <div class="body">
+              {editing && e.sync_state === 'pending' && <span class="e-sync-tag">From ParentSquare · waiting for approval</span>}
+              {editing && e.sync_state === 'removed' && <span class="e-sync-tag">Removed from ParentSquare · hidden</span>}
               {e.page_title && <span class="grp">{e.page_title}</span>}
               <h3><a href={`/events/${e.slug}`}>{e.title}</a></h3>
               <p class="meta"><span>{fmtTime(e.time, e.time_tbd) === 'TBD' ? 'Time TBD' : fmtTime(e.time, e.time_tbd)}</span><span>{e.city}, {e.state}</span></p>

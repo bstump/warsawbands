@@ -7,6 +7,7 @@
      data-section + data-sf / data-sf-rich / data-sf-input   fields inside a lineup page section (JSON)
      data-act="…"                    buttons: add, hide, show, delete, move, details…  */
 import { api, upload, pickFiles, esc } from './api';
+import { syncSummary } from './sync-summary';
 import { mountInline } from './rte';
 import { openManage } from './manage';
 
@@ -236,6 +237,13 @@ document.addEventListener('click', async (e) => {
       return;
     }
     if (act === 'hide' || act === 'show') { await api(act, { ref }); reload(); return; }
+    if (act === 'dismiss') { await api('dismiss', { ref }); reload(); return; }
+    if (act === 'approve-all') { if (!confirm(b.dataset.confirmText || 'Approve all?')) return; await api('approve-all'); reload(); return; }
+    if (act === 'calendar-sync') {
+      toast('Checking ParentSquare…');
+      const r = await api<{ added: number; linked: number; updated: number; removed: number }>('calendar-sync');
+      toast(syncSummary(r)); setTimeout(reload, 1200); return;
+    }
     if (act === 'delete') {
       const label = b.dataset.confirmText || 'Delete this? This can’t be undone.';
       if (!confirm(label)) return;

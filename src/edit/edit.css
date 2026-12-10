@@ -110,3 +110,10 @@ body.preview .e-only, body.preview .e-tools, body.preview .e-img-tools, body.pre
 .mnote { font-size: 13px; color: #5a4b3c; margin: 8px 0 0; }
 .mlink { width: 100%; font: 500 13px/1.3 var(--body); padding: 10px; border: 2px dashed #111; border-radius: 10px; background: #fff; }
 .mbody .field input, .mbody .field select, .mbody .field textarea { font-size: 15px; padding: 11px 12px; }
+
+/* ParentSquare calendar: events waiting for approval (Events page) */
+.e-sync-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px 24px; margin: -6px 0 28px; padding: 18px 22px; background: var(--cream, #fbefc4); border: 3px dashed #111; border-radius: 22px; }
+.e-sync-note p { margin: 0; flex: 1 1 420px; font-size: 16px; line-height: 1.5; }
+.e-sync-note .btns { margin: 0; }
+.e-approve { background: #e2571a; }
+.e-sync-tag { display: inline-block; margin-bottom: 8px; padding: 4px 10px; border-radius: 999px; background: #111; color: #fbefc4; font: 800 11px/1.3 var(--body); letter-spacing: .06em; text-transform: uppercase; }

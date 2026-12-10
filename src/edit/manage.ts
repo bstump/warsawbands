@@ -1,7 +1,8 @@
-/* The Manage panel: things with no page of their own — drafts, users, settings. */
+/* The Manage panel: things with no page of their own — drafts, users, calendar sync, settings. */
 import { api, esc } from './api';
+import { syncSummary } from './sync-summary';
 
-type Tab = 'drafts' | 'users' | 'settings';
+type Tab = 'drafts' | 'users' | 'calendar' | 'settings';
 let panel: HTMLElement | null = null;
 
 const when = (s: string) => {
@@ -21,7 +22,7 @@ export function openManage(isAdmin: boolean, setCount: (n: number) => void, star
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-modal', 'true');
   panel.setAttribute('aria-label', 'Manage');
-  const tabs: [Tab, string][] = [['drafts', 'Drafts'], ...(isAdmin ? [['users', 'Users'], ['settings', 'Settings']] as [Tab, string][] : [])];
+  const tabs: [Tab, string][] = [['drafts', 'Drafts'], ...(isAdmin ? [['users', 'Users'], ['calendar', 'Calendar'], ['settings', 'Settings']] as [Tab, string][] : [])];
   panel.innerHTML = `
     <div class="mhead">
       <div class="mhead-top"><h2>Manage</h2><button type="button" class="mclose" aria-label="Close panel"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="3" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
@@ -107,6 +108,52 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
     }));
     el.querySelectorAll<HTMLElement>('[data-remove]').forEach((b) => b.addEventListener('click', async () => { if (confirm('Remove this person’s access?')) { await api('user-remove', { ref: `user:${b.dataset.remove}` }); ctx.reload(); } }));
     el.querySelectorAll<HTMLElement>('[data-cancel]').forEach((b) => b.addEventListener('click', async () => { await api('invite-cancel', { email: b.dataset.cancel }); ctx.reload(); }));
+  },
+
+  async calendar(el, ctx) {
+    const { settings: s, kinds, pending } = await api<{ settings: any; kinds: { id: string; label: string }[]; pending: number }>('calendar');
+    const counts = s.last_result?.counts ?? {};
+    const checked = s.last_sync ? new Date(s.last_sync).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : null;
+    el.innerHTML = `
+      <p class="mnote" style="margin:0 0 14px;font-weight:700">Only admins see this tab. Events from the band’s ParentSquare calendar come in hidden, and an editor approves the ones that should show on the site.</p>
+      <form data-cal style="display:flex;flex-direction:column;gap:14px">
+        <label class="field">ParentSquare calendar link<input name="feed_url" value="${esc(s.feed_url)}" placeholder="webcal://www.parentsquare.com/…/calendar.ics" inputmode="url"><small>In ParentSquare: Calendar → Subscribe, then copy the link. Keep it private.</small></label>
+        <fieldset class="mitem" style="display:block;border:0;margin:0">
+          <legend style="font-weight:800;padding:0">Which kinds of events to bring in</legend>
+          <p class="mnote">Sorted by words in each event’s title. Numbers are upcoming events in the calendar at the last check.</p>
+          <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px 16px;margin-top:10px">
+            ${kinds.map((k) => `<label style="display:flex;align-items:center;gap:10px;min-height:40px;font-size:15px;cursor:pointer"><input type="checkbox" name="kinds" value="${k.id}" ${s.kinds.includes(k.id) ? 'checked' : ''} style="width:20px;height:20px;accent-color:#e2571a"><span>${esc(k.label)}${counts[k.id] ? ` <b style="color:#8a3409">${counts[k.id]}</b>` : ''}</span></label>`).join('')}
+          </div>
+          <p class="mnote">Unticking a kind removes its events that are still waiting. Events already approved stay.</p>
+        </fieldset>
+        <div class="mrow" style="gap:10px;flex-wrap:wrap">
+          <button class="btn btn-ink btn-sm" type="submit">Save</button>
+          <button class="btn btn-orange btn-sm" type="button" data-sync ${s.feed_url ? '' : 'disabled'}>Save &amp; check now</button>
+        </div>
+        <div class="mitem" style="display:block">
+          <p class="mnote" style="margin:0">${checked ? `Last checked ${esc(checked)}. It checks again every hour.` : 'Not checked yet. Once a link is saved, it checks every hour.'}</p>
+          ${s.last_error ? `<p class="mnote" style="font-weight:700;color:#9b1c1c">Last check failed: ${esc(s.last_error)}</p>` : ''}
+          <p class="mnote" style="font-weight:700">${pending ? `${pending} ${pending === 1 ? 'event is' : 'events are'} waiting for approval. <a href="/events">Review on the Events page →</a>` : 'Nothing is waiting for approval.'}</p>
+        </div>
+      </form>`;
+    const form = el.querySelector<HTMLFormElement>('[data-cal]')!;
+    const save = async () => {
+      const fd = new FormData(form);
+      await api('calendar-save', { feed_url: fd.get('feed_url'), kinds: fd.getAll('kinds') });
+    };
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try { await save(); ctx.reload(); } catch (x) { alert((x as Error).message); }
+    });
+    el.querySelector<HTMLButtonElement>('[data-sync]')!.addEventListener('click', async (e) => {
+      const btn = e.currentTarget as HTMLButtonElement;
+      btn.disabled = true; btn.textContent = 'Checking…';
+      try { await save(); const r = await api('calendar-sync'); alert(syncSummary(r)); } catch (x) { alert((x as Error).message); }
+      ctx.reload();
+    });
+    form.querySelector<HTMLInputElement>('[name=feed_url]')!.addEventListener('input', (e) => {
+      el.querySelector<HTMLButtonElement>('[data-sync]')!.disabled = !(e.target as HTMLInputElement).value.trim();
+    });
   },
 
   async settings(el) {

@@ -57,6 +57,13 @@ Connect this GitHub repo to a Worker in the Cloudflare dashboard (**Workers & Pa
 2. **Create the first admin account:** visit `https://<your-worker>/admin/setup` and enter that key. Setup locks itself once an account exists. Invite everyone else from **Manage → Users** on any page.
 3. **Point the domain at the Worker:** add `warsawbands.org` under the Worker's **Settings → Domains & Routes**. Only do this when you're ready to switch over from the old site.
 
+### ParentSquare calendar sync
+
+Every hour (cron trigger in `wrangler.jsonc`, handled in `src/worker.ts`) the site reads the band's ParentSquare calendar
+link and adds new events as hidden, waiting for an editor to approve them on the Events page. Set the link and choose
+which kinds of events to bring in under **Manage → Calendar** (admins). To test the hourly job locally:
+`npx wrangler dev --test-scheduled`, then open `/cdn-cgi/handler/scheduled?cron=7+*+*+*+*`.
+
 ### Contact form and invite emails (Cloudflare Email Sending)
 
 Contact-form messages are emailed (not stored on the site) to the address set privately in that lineup page's **Page settings** (General Inquiry uses the address in **Manage → Settings**). Email addresses are never shown on the public site.

@@ -42,7 +42,7 @@ const img = event.image || event.page_image;
           {isPast && <span class="tag" style="background:var(--cream)">Past event</span>}
           {editing && (
             <span class="e-tools">
-              <button type="button" class="e-pill" data-act={event.published ? 'hide' : 'show'} data-ref={ref}>{event.published ? 'Published · Hide' : (event.is_new ? 'Draft · not live yet' : 'Hidden · Show')}</button>
+              <button type="button" class="e-pill" data-act={event.published ? 'hide' : 'show'} data-ref={ref}>{event.published ? 'Published · Hide' : event.sync_state === 'pending' ? 'From ParentSquare · Approve' : event.sync_state === 'removed' ? 'Removed from ParentSquare · Show' : (event.is_new ? 'Draft · not live yet' : 'Hidden · Show')}</button>
             </span>
           )}
         </div>

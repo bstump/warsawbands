@@ -1,7 +1,7 @@
 {
 	"$schema": "./node_modules/wrangler/config-schema.json",
 	"name": "warsawbands",
-	"main": "@astrojs/cloudflare/entrypoints/server",
+	"main": "./src/worker.ts",
 	"compatibility_date": "2026-11-03",
 	"compatibility_flags": ["global_fetch_strictly_public", "nodejs_compat"],
 	"assets": {
@@ -13,6 +13,8 @@
 		{ "pattern": "warsawbands.org", "custom_domain": true },
 		{ "pattern": "www.warsawbands.org", "custom_domain": true }
 	],
+	// Every hour (at :07): pull new and changed events from the ParentSquare calendar (src/lib/calendar-sync.ts).
+	"triggers": { "crons": ["7 * * * *"] },
 	"observability": {
 		"enabled": true
 	},

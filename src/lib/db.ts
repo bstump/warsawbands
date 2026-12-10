@@ -13,6 +13,8 @@ export interface EventRow {
   id: number; slug: string; title: string; date: string; time: string | null; time_tbd: number;
   city: string; state: string; location: string; page_id: number | null; image: string | null;
   body: string; published: number; updated_at: string; is_new?: boolean;
+  /* ParentSquare sync (src/lib/calendar-sync.ts) */
+  source_uid?: string | null; sync_state?: 'pending' | 'approved' | 'dismissed' | 'removed' | null; sync_kind?: string | null;
   /* joined */
   page_slug?: string | null; page_title?: string | null; page_image?: string | null;
 }
@@ -48,8 +50,13 @@ export function today() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Indiana/Indianapolis' }).format(new Date());
 }
 
-export async function listEvents(opts: { when?: 'upcoming' | 'past' | 'all'; pageId?: number; limit?: number; hidden?: boolean } = {}) {
-  const where = [opts.hidden ? '1 = 1' : 'e.published = 1']; const args: unknown[] = [];
+/**
+ * hidden: include hidden events (for editors). pending: also include events from ParentSquare that are
+ * waiting for approval (only the Events page asks, so they don't crowd other pages). Dismissed never show.
+ */
+export async function listEvents(opts: { when?: 'upcoming' | 'past' | 'all'; pageId?: number; limit?: number; hidden?: boolean; pending?: boolean } = {}) {
+  const where = [opts.hidden ? "COALESCE(e.sync_state, '') != 'dismissed'" : 'e.published = 1']; const args: unknown[] = [];
+  if (opts.hidden && !opts.pending) where.push("COALESCE(e.sync_state, '') != 'pending'");
   if (opts.when === 'upcoming') { where.push('e.date >= ?'); args.push(today()); }
   if (opts.when === 'past') { where.push('e.date < ?'); args.push(today()); }
   if (opts.pageId) { where.push('e.page_id = ?'); args.push(opts.pageId); }

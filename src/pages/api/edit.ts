@@ -11,6 +11,7 @@ import { listUsers, setRole, deleteUser, adminCount, saveSetting, addMedia, dele
 import { sha256, randomToken } from '../../lib/auth';
 import { sendMail, mailReady } from '../../lib/mail';
 import { inviteEmail } from '../../lib/emails';
+import { KINDS, getCalendarSettings, saveCalendarSettings, normalizeFeedUrl, syncCalendar, type Kind } from '../../lib/calendar-sync';
 import { sanitizeHtml } from '../../lib/sanitize';
 
 const DB = () => env.DB;
@@ -168,6 +169,39 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         if (entity === 'page' && (await DB().prepare('SELECT kind FROM pages WHERE id = ?').bind(id).first<{ kind: string }>())?.kind === 'system') return fail('This page can’t be hidden.');
         await DB().prepare(`UPDATE ${table} SET published = ? WHERE id = ?`).bind(b.action === 'show' ? 1 : 0, id).run();
         if (b.action === 'show') await DB().prepare("DELETE FROM drafts WHERE entity = ? AND entity_id = ? AND field = '_publish'").bind(entity, id).run();
+        if (b.action === 'show' && entity === 'event') await DB().prepare("UPDATE events SET sync_state = 'approved' WHERE id = ? AND sync_state IN ('pending', 'removed')").bind(id).run();
+        return json({ ok: true });
+      }
+      /* ---------- ParentSquare calendar ---------- */
+      case 'dismiss': {
+        if (entity !== 'event') return fail('Only calendar events can be dismissed.');
+        await DB().prepare("UPDATE events SET published = 0, sync_state = 'dismissed' WHERE id = ? AND source_uid IS NOT NULL").bind(id).run();
+        await discardEntityDrafts('event', id);
+        return json({ ok: true });
+      }
+      case 'approve-all': {
+        const r = await DB().prepare("UPDATE events SET published = 1, sync_state = 'approved' WHERE sync_state = 'pending' AND date >= ?").bind(today()).run();
+        await DB().prepare("DELETE FROM drafts WHERE entity = 'event' AND field = '_publish' AND entity_id IN (SELECT id FROM events WHERE sync_state = 'approved')").run();
+        return json({ ok: true, approved: r.meta.changes });
+      }
+      case 'calendar-sync': {
+        const r = await syncCalendar();
+        return json({ ok: true, ...r });
+      }
+      case 'calendar': {
+        if (!isAdmin) return fail('Only admins can see calendar settings.', 403);
+        const s = await getCalendarSettings();
+        const pending = (await DB().prepare("SELECT COUNT(*) AS n FROM events WHERE sync_state = 'pending' AND date >= ?").bind(today()).first<{ n: number }>())?.n ?? 0;
+        return json({ settings: s, kinds: KINDS, pending });
+      }
+      case 'calendar-save': {
+        if (!isAdmin) return fail('Only admins can change calendar settings.', 403);
+        const cur = await getCalendarSettings();
+        const ids = new Set<string>(KINDS.map((k) => k.id));
+        const kinds = (Array.isArray(b.kinds) ? b.kinds : []).filter((k: string) => ids.has(k)) as Kind[];
+        let feed_url: string;
+        try { feed_url = normalizeFeedUrl(String(b.feed_url ?? '')); } catch (x) { return fail((x as Error).message); }
+        await saveCalendarSettings({ ...cur, feed_url, kinds });
         return json({ ok: true });
       }
       case 'delete': {
@@ -177,6 +211,13 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
           const p = await DB().prepare('SELECT kind FROM pages WHERE id = ?').bind(id).first<{ kind: string }>();
           if (!p || p.kind === 'system') return fail('This page can’t be deleted.');
           await DB().prepare('UPDATE events SET page_id = NULL WHERE page_id = ?').bind(id).run();
+        }
+        if (entity === 'event' && (await DB().prepare('SELECT source_uid FROM events WHERE id = ?').bind(id).first<{ source_uid: string | null }>())?.source_uid) {
+          // From ParentSquare: keep a dismissed stub so the next sync doesn't bring it back.
+          await DB().prepare("UPDATE events SET published = 0, sync_state = 'dismissed' WHERE id = ?").bind(id).run();
+          await DB().prepare('DELETE FROM event_media WHERE event_id = ?').bind(id).run();
+          await discardEntityDrafts('event', id);
+          return json({ ok: true });
         }
         if (entity === 'event') await DB().prepare('DELETE FROM event_media WHERE event_id = ?').bind(id).run();
         if (entity === 'tier') await DB().prepare('DELETE FROM sponsors WHERE tier_id = ?').bind(id).run();

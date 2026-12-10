@@ -34,6 +34,14 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   (`loadDrafts(editing)` → `drafts.apply/all/setting`). **Publish** copies drafts into the real tables.
   New items are created hidden (`published = 0`) with a `_publish` draft.
 - Live immediately (not drafted): hide/show, delete, reorder, event photos + captions, site settings. Bobbie hasn't asked to change this.
+- **ParentSquare calendar sync** (`src/lib/calendar-sync.ts`, hourly cron in `src/worker.ts`): events from the band's
+  ParentSquare .ics feed come in hidden (`sync_state = 'pending'`); editors Approve or Dismiss them on the Events page.
+  Manage → Calendar (admins): the feed link (kept in the `calendar` setting, not in git) and checkboxes for which event
+  kinds to bring in (concerts, contests, games, parades, fundraisers, parties on; rehearsals, camps, meetings, auditions,
+  school days off). Kind and ensemble come from words in the title. Feed events matching an existing event (same day,
+  similar title) are linked; the date/time come from ParentSquare. Later feed changes update fields not edited on the site
+  (compared with `feed_*` columns). Deleting a synced event leaves a dismissed stub so it doesn't come back.
+- Times copied from the old site were 5 hours early (time-zone bug); linked events get ParentSquare's time.
 - **Manage panel:** Drafts, Users and Settings (admins only). Bobbie had the Messages inbox removed: emails go straight to the band.
 - **Roles:** `admin` (manage users + settings) and `editor` (content only). Invites are emailed links (`/admin/invite?token=…`, 7 days);
   inviting an existing user works as a password reset. First account via `/admin/setup` + `ADMIN_SETUP_KEY`.
@@ -51,7 +59,7 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
 - Email sending uses **Cloudflare Email Sending**: `send_email` binding `EMAIL` + `EMAIL_FROM` in `wrangler.jsonc` (`src/lib/mail.ts`).
   Messages are NOT stored (table dropped in migration 0004); if sending fails, the form shows the visitor an error with the phone number.
 - Sponsor tiers (from the data): Partners, Roaring Tiger, Champion, Fan.
-- Content was copied from the old site into `migrations/0002_content.sql`; `0003_on_page_editing.sql` adds roles, invites, drafts, sections; `0004_drop_messages.sql` drops the old messages table.
+- Content was copied from the old site into `migrations/0002_content.sql`; `0003_on_page_editing.sql` adds roles, invites, drafts, sections; `0004_drop_messages.sql` drops the old messages table; `0005_calendar_sync.sql` adds the ParentSquare sync columns.
 
 ## Status (as of Dec 8, 2026)
 
