@@ -3,7 +3,7 @@ import Layout from '../layouts/Layout.astro';
 import Header from '../components/Header.astro';
 import { getPage, listPages, getSetting, DEFAULT_SITE } from '../lib/db';
 import { sendMail } from '../lib/mail';
-import { contactEmail } from '../lib/contact-email';
+import { contactEmail } from '../lib/emails';
 
 const [page, about, site] = await Promise.all([getPage('system', 'contact'), listPages('about'), getSetting('site', DEFAULT_SITE)]);
 const departments = [

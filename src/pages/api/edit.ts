@@ -10,6 +10,7 @@ import { getSetting, DEFAULT_SITE, today } from '../../lib/db';
 import { listUsers, setRole, deleteUser, adminCount, saveSetting, addMedia, deleteMedia, copyMedia, nextSort } from '../../lib/admin-db';
 import { sha256, randomToken } from '../../lib/auth';
 import { sendMail, mailReady } from '../../lib/mail';
+import { inviteEmail } from '../../lib/emails';
 import { sanitizeHtml } from '../../lib/sanitize';
 
 const DB = () => env.DB;
@@ -226,8 +227,7 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         const existing = await DB().prepare('SELECT id FROM users WHERE email = ?').bind(email).first();
         const sent = await sendMail({
           to: email,
-          subject: existing ? 'Reset your Warsaw Bands password' : 'You’re invited to edit the Warsaw Bands website',
-          text: `${user.name || 'A Warsaw Bands admin'} ${existing ? 'sent you a link to choose a new password' : `invited you to help edit warsawbands.org as ${role === 'admin' ? 'an admin' : 'an editor'}`}.\n\nOpen this link within 7 days:\n${link}\n`,
+          ...inviteEmail({ reset: !!existing, role, inviter: user.name || '', link, origin: url.origin }),
         });
         return json({ ok: true, link, sent });
       }
