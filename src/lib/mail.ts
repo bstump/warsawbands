@@ -5,7 +5,7 @@
 import { env } from 'cloudflare:workers';
 
 interface Addr { email: string; name?: string }
-interface Mail { to: string; subject: string; text: string; html?: string; replyTo?: Addr; fromName?: string }
+interface Mail { to: string | string[]; subject: string; text: string; html?: string; replyTo?: Addr; fromName?: string }
 
 export function mailReady() {
   const e = env as unknown as Record<string, unknown>;

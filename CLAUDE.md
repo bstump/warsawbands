@@ -42,17 +42,21 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   similar title) are linked; the date/time come from ParentSquare. Later feed changes update fields not edited on the site
   (compared with `feed_*` columns). Deleting a synced event leaves a dismissed stub so it doesn't come back.
 - Times copied from the old site were 5 hours early (time-zone bug); linked events get ParentSquare's time.
-- **Manage panel:** Drafts, Users and Settings (admins only). Bobbie had the Messages inbox removed: emails go straight to the band.
+- **Manage panel:** Drafts, Users, Contacts, Calendar and Settings (all but Drafts admins only). Tabs are disabled while a tab loads.
+  Drafts leaves out ParentSquare events not approved yet (pending/dismissed); Calendar lists upcoming dismissed events with "Bring back". Bobbie had the Messages inbox removed: emails go straight to the band.
 - **Roles:** `admin` (manage users + settings) and `editor` (content only). Invites are emailed links (`/admin/invite?token=…`, 7 days);
   inviting an existing user works as a password reset. First account via `/admin/setup` + `ADMIN_SETUP_KEY`.
 
 ## Content decisions Bobbie made
 
 - **No email addresses on the public site** (spam). That includes the contact page and the Volunteers page.
-- Each lineup (About) page has a private **"Messages go to"** email (`pages.contact_email`), set in Page settings on that page.
-- Contact form: the department dropdown decides where the message goes; General Inquiry uses `site.general_email` (Manage → Settings).
-  No "Pick a section" box, no "your message goes straight to…" confirmation, no helper text under the dropdown.
-- Lineup page "Message <ensemble>" buttons open `/contact?to=<slug>` with the department preselected.
+- **Contact form departments** (`src/lib/contacts.ts`, `contacts` setting): Manage → Contacts (admins) lists each
+  "Contact" (name in the Department dropdown) and "Email" (comma-separated for several recipients), add/remove/reorder.
+  Default list Bobbie chose: General Inquiry, Band Boosters, Performances/Events, Corporate Partnership, Fundraising, Website, Raffle.
+  A contact with no address sends to the first one that has one. `/contact?to=<id>` preselects (id stays when renamed).
+  Lineup pages no longer have their own contact (`pages.contact_email` and `site.general_email` are unused leftovers, only read
+  once to seed the list). No "your message goes straight to…" confirmation, no helper text under the dropdown.
+- Lineup page "Send a message" buttons open `/contact`; "Become a sponsor" opens `/contact?to=corporate-partnership`.
 - Lineup pages can be expanded with sections (`page_sections`: text, gallery, video, button; presets like Directors & staff).
 - Contact-form emails use a styled template (`src/lib/emails.ts`, shared with the invite/reset email; mockups on canvas page "Emails"): sender
   "<visitor> via Warsaw Bands", subject "<group>: <subject>", orange header with the group name, Reply goes to the visitor (no reply button: Bobbie removed it, mailto can only open a new email).

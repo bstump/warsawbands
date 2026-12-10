@@ -57,18 +57,14 @@ const sectionLabel = { text: 'Text', gallery: 'Photo gallery', video: 'Video', b
       <div class="prose" data-e-rich={editing ? `${ref}:body` : undefined} set:html={page.body || (editing ? '<p>Tell visitors about this group…</p>' : '')} />
       <aside class="card-ink">
         <h2>Questions?</h2>
-        <p style="font-size:16px;line-height:1.55;margin:10px 0 0;color:var(--sand)">Send a message straight to the {page.title} directors. We’ll open the contact form with {page.title} already selected.</p>
-        <a class="btn btn-orange" style="margin-top:22px" href={`/contact?to=${page.slug}`}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.5" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>Message {page.title}
+        <p style="font-size:16px;line-height:1.55;margin:10px 0 0;color:var(--sand)">Have a question about {page.title}? Send us a message and we’ll get it to the right person.</p>
+        <a class="btn btn-orange" style="margin-top:22px" href="/contact">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.5" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>Send a message
         </a>
       </aside>
       {editing && (
         <div class="e-settings" style="flex:1 1 100%">
           <div class="e-settings-head"><span class="e-badge">ONLY EDITORS SEE THIS</span><strong>Page settings</strong></div>
-          <label class="field">Messages go to (private)
-            <input type="email" value={page.contact_email ?? ''} placeholder="name@warsawbands.org" data-e-input={`${ref}:contact_email`} />
-            <small>Never shown on the site. The “Message {page.title}” button and the contact form’s {page.title} option both send here.</small>
-          </label>
           <label class="field">Page address
             <span class="e-prefix"><span>/about/</span><input value={page.slug} data-e-input={`${ref}:slug`} /></span>
             <small>Changing this changes the link. Old links stop working.</small>

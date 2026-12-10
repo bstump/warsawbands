@@ -51,6 +51,10 @@ export async function saveDraft(entity: Entity, id: number, field: string, value
 
 export interface DraftRow { id: number; entity: Entity; entity_id: number; field: string; value: string; user_id: number | null; updated_at: string; user_name?: string | null }
 
+/** How many items have unpublished changes, leaving out ParentSquare events nobody has approved yet. */
+export const DRAFT_COUNT_SQL = `SELECT COUNT(DISTINCT entity || ':' || entity_id) AS n FROM drafts
+  WHERE NOT (entity = 'event' AND entity_id IN (SELECT id FROM events WHERE source_uid IS NOT NULL AND sync_state IN ('pending', 'dismissed')))`;
+
 export async function listDraftRows() {
   const { results } = await DB().prepare(`SELECT d.*, u.name AS user_name FROM drafts d LEFT JOIN users u ON u.id = d.user_id ORDER BY d.updated_at DESC`).all<DraftRow>();
   return results;

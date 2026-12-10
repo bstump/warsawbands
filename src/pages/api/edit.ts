@@ -5,7 +5,7 @@
  */
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
-import { saveDraft, validField, cleanValue, publishDrafts, discardDrafts, discardEntityDrafts, listDraftRows, type Entity } from '../../lib/drafts';
+import { saveDraft, validField, cleanValue, publishDrafts, discardDrafts, discardEntityDrafts, listDraftRows, DRAFT_COUNT_SQL, type Entity } from '../../lib/drafts';
 import { getSetting, DEFAULT_SITE, today } from '../../lib/db';
 import { listUsers, setRole, deleteUser, adminCount, saveSetting, addMedia, deleteMedia, copyMedia, nextSort } from '../../lib/admin-db';
 import { sha256, randomToken } from '../../lib/auth';
@@ -13,6 +13,7 @@ import { sendMail, mailReady } from '../../lib/mail';
 import { inviteEmail } from '../../lib/emails';
 import { KINDS, getCalendarSettings, saveCalendarSettings, normalizeFeedUrl, syncCalendar, type Kind } from '../../lib/calendar-sync';
 import { sanitizeHtml } from '../../lib/sanitize';
+import { getContacts, saveContacts } from '../../lib/contacts';
 
 const DB = () => env.DB;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -78,7 +79,12 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         return json({ ok: true, value, drafts: await draftCount() });
       }
       case 'publish': {
-        const n = await publishDrafts(Array.isArray(b.ids) ? b.ids.map(Number) : undefined);
+        let ids: number[] | undefined = Array.isArray(b.ids) ? b.ids.map(Number) : undefined;
+        if (!ids) { // Publish all: everything in the Drafts list (not ParentSquare events still waiting)
+          const skip = await syncedWaiting();
+          ids = (await listDraftRows()).filter((r) => !(r.entity === 'event' && skip.has(r.entity_id))).map((r) => r.id);
+        }
+        const n = await publishDrafts(ids);
         return json({ ok: true, published: n });
       }
       case 'discard': {
@@ -86,7 +92,9 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         return json({ ok: true, drafts: await draftCount() });
       }
       case 'drafts': {
-        const rows = await listDraftRows();
+        // ParentSquare events that haven't been approved are handled on the Events page, not here.
+        const skip = await syncedWaiting();
+        const rows = (await listDraftRows()).filter((r) => !(r.entity === 'event' && skip.has(r.entity_id)));
         const groups = new Map<string, { entity: string; id: number; ids: number[]; fields: string[]; who: string; when: string; isNew: boolean }>();
         for (const r of rows) {
           const k = `${r.entity}:${r.entity_id}`;
@@ -100,7 +108,7 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         })));
         const hidden: { ref: string; label: string; name: string; url: string | null }[] = [];
         for (const [ent, table, col] of [['event', 'events', 'title'], ['page', 'pages', 'title'], ['sponsor', 'sponsors', 'name'], ['tier', 'sponsor_tiers', 'name']] as const) {
-          const { results } = await DB().prepare(`SELECT id, ${col} AS n FROM ${table} WHERE published = 0 ${ent === 'event' ? 'AND date >= ?' : ''} ORDER BY id DESC LIMIT 50`)
+          const { results } = await DB().prepare(`SELECT id, ${col} AS n FROM ${table} WHERE published = 0 ${ent === 'event' ? 'AND date >= ? AND source_uid IS NULL' : ''} ORDER BY id DESC LIMIT 50`)
             .bind(...(ent === 'event' ? [today()] : [])).all<{ id: number; n: string }>();
           for (const r of results) if (!groups.has(`${ent}:${r.id}`)) hidden.push({ ref: `${ent}:${r.id}`, label: LABEL[ent], name: r.n, url: await urlOf(ent, r.id) });
         }
@@ -179,6 +187,11 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         await discardEntityDrafts('event', id);
         return json({ ok: true });
       }
+      case 'undismiss': {
+        if (entity !== 'event') return fail('Only calendar events can be brought back.');
+        await DB().prepare("UPDATE events SET sync_state = 'pending' WHERE id = ? AND sync_state = 'dismissed'").bind(id).run();
+        return json({ ok: true });
+      }
       case 'approve-all': {
         const r = await DB().prepare("UPDATE events SET published = 1, sync_state = 'approved' WHERE sync_state = 'pending' AND date >= ?").bind(today()).run();
         await DB().prepare("DELETE FROM drafts WHERE entity = 'event' AND field = '_publish' AND entity_id IN (SELECT id FROM events WHERE sync_state = 'approved')").run();
@@ -192,7 +205,8 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         if (!isAdmin) return fail('Only admins can see calendar settings.', 403);
         const s = await getCalendarSettings();
         const pending = (await DB().prepare("SELECT COUNT(*) AS n FROM events WHERE sync_state = 'pending' AND date >= ?").bind(today()).first<{ n: number }>())?.n ?? 0;
-        return json({ settings: s, kinds: KINDS, pending });
+        const { results: dismissed } = await DB().prepare("SELECT id, title, date, time, slug FROM events WHERE sync_state = 'dismissed' AND date >= ? ORDER BY date, time").bind(today()).all();
+        return json({ settings: s, kinds: KINDS, pending, dismissed });
       }
       case 'calendar-save': {
         if (!isAdmin) return fail('Only admins can change calendar settings.', 403);
@@ -294,21 +308,28 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         return json({ ok: true });
       }
 
+      /* ---------- contact form departments (admins, saved immediately) ---------- */
+      case 'contacts': {
+        if (!isAdmin) return fail('Only admins can see contacts.', 403);
+        return json({ contacts: await getContacts(), mail: mailReady() });
+      }
+      case 'contacts-save': {
+        if (!isAdmin) return fail('Only admins can change contacts.', 403);
+        try { return json({ ok: true, contacts: await saveContacts(Array.isArray(b.contacts) ? b.contacts : []) }); }
+        catch (x) { return fail((x as Error).message); }
+      }
+
       /* ---------- site settings (admins, saved immediately) ---------- */
       case 'settings': {
         if (!isAdmin) return fail('Only admins can see settings.', 403);
-        const site = await getSetting('site', DEFAULT_SITE);
-        const { results: routing } = await DB().prepare("SELECT id, title, slug, contact_email FROM pages WHERE kind = 'about' ORDER BY sort, title").all();
-        return json({ site, routing, mail: mailReady() });
+        return json({ site: await getSetting('site', DEFAULT_SITE) });
       }
       case 'settings-save': {
         if (!isAdmin) return fail('Only admins can change settings.', 403);
         const cur = await getSetting('site', DEFAULT_SITE);
         const s = b.site ?? {};
         const pick = (k: keyof typeof cur) => (k in s ? String(s[k] ?? '').trim() : cur[k]);
-        const general = pick('general_email');
-        if (general && !isEmail(String(general))) return fail('The General Inquiry address doesn’t look like an email.');
-        await saveSetting('site', { ...cur, tagline: pick('tagline'), address: pick('address'), phone: pick('phone'), facebook: pick('facebook'), general_email: general || null });
+        await saveSetting('site', { ...cur, tagline: pick('tagline'), address: pick('address'), phone: pick('phone'), facebook: pick('facebook') });
         return json({ ok: true });
       }
       case 'html': return json({ html: await sanitizeHtml(String(b.html ?? '')) });
@@ -321,5 +342,10 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
 };
 
 async function draftCount() {
-  return (await DB().prepare('SELECT COUNT(DISTINCT entity || entity_id) AS n FROM drafts').first<{ n: number }>())?.n ?? 0;
+  return (await DB().prepare(DRAFT_COUNT_SQL).first<{ n: number }>())?.n ?? 0;
+}
+/** Ids of ParentSquare events not approved yet (waiting or dismissed): their drafts stay out of the Drafts list. */
+async function syncedWaiting() {
+  const { results } = await DB().prepare("SELECT id FROM events WHERE source_uid IS NOT NULL AND sync_state IN ('pending', 'dismissed')").all<{ id: number }>();
+  return new Set(results.map((r) => r.id));
 }

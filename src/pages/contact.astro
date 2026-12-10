@@ -1,15 +1,13 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import Header from '../components/Header.astro';
-import { getPage, listPages, getSetting, DEFAULT_SITE } from '../lib/db';
+import { getPage, getSetting, DEFAULT_SITE } from '../lib/db';
+import { getContacts, splitEmails } from '../lib/contacts';
 import { sendMail } from '../lib/mail';
 import { contactEmail } from '../lib/emails';
 
-const [page, about, site] = await Promise.all([getPage('system', 'contact'), listPages('about'), getSetting('site', DEFAULT_SITE)]);
-const departments = [
-  { slug: 'general', title: 'General Inquiry', email: site.general_email },
-  ...about.map((p) => ({ slug: p.slug, title: p.title, email: p.contact_email })),
-];
+const [page, contacts, site] = await Promise.all([getPage('system', 'contact'), getContacts(), getSetting('site', DEFAULT_SITE)]);
+const departments = contacts.map((c) => ({ slug: c.id, title: c.name, emails: splitEmails(c.emails) }));
 
 let status: 'ok' | 'err' | null = null; let errMsg = '';
 const values = { dept: Astro.url.searchParams.get('to') || '', name: '', email: '', subject: '', message: '' };
@@ -25,9 +23,10 @@ if (Astro.request.method === 'POST') {
   else if (!values.name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email) || !values.message) { status = 'err'; errMsg = 'Please fill in your name, a valid email, and a message.'; }
   else {
     // Messages are emailed only (not stored), so tell the visitor if it didn't go out.
-    const to = dept.email || site.general_email;
+    // A contact with no address yet falls back to the first one that has one (General Inquiry).
+    const to = dept.emails.length ? dept.emails : departments.find((d) => d.emails.length)?.emails ?? [];
     const mail = contactEmail({ dept: dept.title, name: values.name, email: values.email, subject: values.subject, message: values.message, origin: Astro.url.origin });
-    const sent = !!to && await sendMail({ to, replyTo: { email: values.email, name: values.name }, ...mail });
+    const sent = to.length > 0 && await sendMail({ to, replyTo: { email: values.email, name: values.name }, ...mail });
     if (sent) status = 'ok';
     else { status = 'err'; errMsg = `Sorry, your message couldn’t be sent right now. Please try again later${site.phone ? ` or call us at ${site.phone}` : ''}.`; }
   }
@@ -54,7 +53,7 @@ const mapSrc = `https://www.google.com/maps?q=${encodeURIComponent(site.address.
         ) : (
           <form method="post" style="display:flex;flex-direction:column;gap:18px">
             {status === 'err' && <p class="note err" role="alert">{errMsg}</p>}
-            <label class="field">Department / Section
+            <label class="field">Department
               <select name="dept" required>
                 <option value="">Select a department…</option>
                 {departments.map((d) => <option value={d.slug} selected={values.dept === d.slug}>{d.title}</option>)}

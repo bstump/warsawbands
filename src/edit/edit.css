@@ -118,3 +118,9 @@ body.preview .e-only, body.preview .e-tools, body.preview .e-img-tools, body.pre
 .e-approve { background: #e2571a; }
 .e-sync-tag { display: inline-block; margin-bottom: 8px; padding: 4px 10px; border-radius: 999px; background: #111; color: #fbefc4; font: 800 11px/1.3 var(--body); letter-spacing: .06em; text-transform: uppercase; }
 a.e-icon { text-decoration: none; }
+.mtabs button:disabled { cursor: progress; opacity: .55; }
+.mtabs button[aria-selected='true']:disabled { opacity: 1; }
+.mcontact { align-items: flex-end; }
+.mcontact .field:first-child { flex: 1 1 170px; }
+.mcontact .field:nth-child(2) { flex: 2 1 240px; }
+.mcontact-tools { display: flex; gap: 6px; }

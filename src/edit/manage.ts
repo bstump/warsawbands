@@ -1,8 +1,8 @@
-/* The Manage panel: things with no page of their own — drafts, users, calendar sync, settings. */
+/* The Manage panel: things with no page of their own — drafts, users, contacts, calendar sync, settings. */
 import { api, esc } from './api';
 import { syncSummary } from './sync-summary';
 
-type Tab = 'drafts' | 'users' | 'calendar' | 'settings';
+type Tab = 'drafts' | 'users' | 'contacts' | 'calendar' | 'settings';
 let panel: HTMLElement | null = null;
 
 const when = (s: string) => {
@@ -22,7 +22,7 @@ export function openManage(isAdmin: boolean, setCount: (n: number) => void, star
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-modal', 'true');
   panel.setAttribute('aria-label', 'Manage');
-  const tabs: [Tab, string][] = [['drafts', 'Drafts'], ...(isAdmin ? [['users', 'Users'], ['calendar', 'Calendar'], ['settings', 'Settings']] as [Tab, string][] : [])];
+  const tabs: [Tab, string][] = [['drafts', 'Drafts'], ...(isAdmin ? [['users', 'Users'], ['contacts', 'Contacts'], ['calendar', 'Calendar'], ['settings', 'Settings']] as [Tab, string][] : [])];
   panel.innerHTML = `
     <div class="mhead">
       <div class="mhead-top"><h2>Manage</h2><button type="button" class="mclose" aria-label="Close panel"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="3" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
@@ -39,13 +39,17 @@ export function openManage(isAdmin: boolean, setCount: (n: number) => void, star
   panel.querySelector('.mclose')!.addEventListener('click', close);
   (panel.querySelector('.mclose') as HTMLElement).focus();
 
+  // Tabs stay locked while a tab loads, so a slow answer can't paint over the tab picked next.
+  const tabBtns = [...panel.querySelectorAll<HTMLButtonElement>('[data-tab]')];
   const show = async (tab: Tab) => {
-    panel!.querySelectorAll<HTMLElement>('[data-tab]').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.tab === tab)));
+    tabBtns.forEach((b) => { b.setAttribute('aria-selected', String(b.dataset.tab === tab)); b.disabled = true; });
+    panel!.setAttribute('aria-busy', 'true');
     body.innerHTML = '<p>Loading…</p>';
     try { await RENDER[tab](body, { setCount, reload: () => show(tab) }); }
     catch (e) { body.innerHTML = `<p class="note err">${esc((e as Error).message)}</p>`; }
+    finally { tabBtns.forEach((b) => { b.disabled = false; }); panel?.removeAttribute('aria-busy'); }
   };
-  panel.querySelector('.mtabs')!.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLElement>('[data-tab]'); if (b) show(b.dataset.tab as Tab); });
+  panel.querySelector('.mtabs')!.addEventListener('click', (e) => { const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-tab]'); if (b && !b.disabled) show(b.dataset.tab as Tab); });
   show(start);
 }
 
@@ -110,8 +114,56 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
     el.querySelectorAll<HTMLElement>('[data-cancel]').forEach((b) => b.addEventListener('click', async () => { await api('invite-cancel', { email: b.dataset.cancel }); ctx.reload(); }));
   },
 
+  async contacts(el, ctx) {
+    const { contacts, mail } = await api<{ contacts: { id: string; name: string; emails: string }[]; mail: boolean }>('contacts');
+    const row = (c: { id: string; name: string; emails: string }) => `
+      <li class="mitem mcontact" data-id="${esc(c.id)}">
+        <label class="field">Contact<input name="name" value="${esc(c.name)}" placeholder="e.g. Fundraising" maxlength="80"></label>
+        <label class="field">Email<input name="emails" value="${esc(c.emails)}" placeholder="name@warsawbands.org, another@…" inputmode="email" autocomplete="off"></label>
+        <span class="mcontact-tools">
+          <button type="button" class="e-pill" data-up aria-label="Move ${esc(c.name)} up">↑</button>
+          <button type="button" class="e-pill" data-down aria-label="Move ${esc(c.name)} down">↓</button>
+          <button type="button" class="e-pill e-danger" data-del>Remove</button>
+        </span>
+      </li>`;
+    el.innerHTML = `
+      <p class="mnote" style="margin:0 0 14px;font-weight:700">Only admins see this tab. These are the choices in the contact form’s Department list, in this order. Email addresses are never shown on the site.</p>
+      <form data-contacts style="display:flex;flex-direction:column;gap:14px">
+        <ul class="mlist" data-list>${contacts.map(row).join('')}</ul>
+        <p class="mnote" style="margin:0">Separate several addresses with commas; each one gets the message. A contact with no address yet sends to the first contact that has one.</p>
+        <div class="mrow" style="gap:10px;flex-wrap:wrap">
+          <button type="button" class="btn btn-cream btn-sm" data-add>+ Add contact</button>
+          <button class="btn btn-ink btn-sm" type="submit">Save contacts</button>
+        </div>
+        <p class="mnote" style="font-weight:700;color:${mail ? '#2f6b3a' : '#8a3409'}">${mail ? '● Cloudflare Email Sending connected. Messages are emailed only, not saved on the site.' : '● Email sending not set up yet — the contact form can’t send messages until it is. See the README to turn it on.'}</p>
+      </form>`;
+    const list = el.querySelector<HTMLElement>('[data-list]')!;
+    el.querySelector('[data-add]')!.addEventListener('click', () => {
+      list.insertAdjacentHTML('beforeend', row({ id: '', name: '', emails: '' }));
+      list.querySelector<HTMLInputElement>('li:last-child [name=name]')!.focus();
+    });
+    list.addEventListener('click', (e) => {
+      const t = e.target as HTMLElement, li = t.closest<HTMLElement>('li');
+      if (!li) return;
+      if (t.closest('[data-del]')) {
+        const name = li.querySelector<HTMLInputElement>('[name=name]')!.value.trim();
+        if (!name || confirm(`Remove “${name}” from the Department list? (It’s gone once you save.)`)) li.remove();
+      }
+      if (t.closest('[data-up]') && li.previousElementSibling) li.previousElementSibling.before(li);
+      if (t.closest('[data-down]') && li.nextElementSibling) li.nextElementSibling.after(li);
+    });
+    el.querySelector<HTMLFormElement>('[data-contacts]')!.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const contacts = [...list.querySelectorAll<HTMLElement>('li')].map((li) => ({
+        id: li.dataset.id, name: li.querySelector<HTMLInputElement>('[name=name]')!.value, emails: li.querySelector<HTMLInputElement>('[name=emails]')!.value,
+      }));
+      try { await api('contacts-save', { contacts }); alert('Contacts saved.'); ctx.reload(); } catch (x) { alert((x as Error).message); }
+    });
+  },
+
   async calendar(el, ctx) {
-    const { settings: s, kinds, pending } = await api<{ settings: any; kinds: { id: string; label: string }[]; pending: number }>('calendar');
+    const { settings: s, kinds, pending, dismissed } = await api<{ settings: any; kinds: { id: string; label: string }[]; pending: number; dismissed: { id: number; title: string; date: string; time: string | null; slug: string }[] }>('calendar');
+    const day = (d: string, t: string | null) => new Date(`${d}T${t || '12:00'}`).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(t ? { hour: 'numeric', minute: '2-digit' } : {}) });
     const counts = s.last_result?.counts ?? {};
     const checked = s.last_sync ? new Date(s.last_sync).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : null;
     el.innerHTML = `
@@ -126,6 +178,11 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
           </div>
           <p class="mnote">Unticking a kind removes its events that are still waiting. Events already approved stay.</p>
         </fieldset>
+        ${dismissed.length ? `<div class="mitem" style="display:block">
+          <p style="margin:0;font-weight:800">Dismissed events</p>
+          <p class="mnote">Upcoming ParentSquare events someone dismissed. They won’t come back on their own. Bring one back to put it in the waiting list on the Events page again.</p>
+          <ul class="mlist" style="margin-top:10px">${dismissed.map((d) => `<li class="mitem"><span class="grow"><strong>${esc(d.title)}</strong><small>${esc(day(d.date, d.time))}</small></span><button type="button" class="e-pill" data-undismiss="${d.id}">Bring back</button></li>`).join('')}</ul>
+        </div>` : ''}
         <div class="mrow" style="gap:10px;flex-wrap:wrap">
           <button class="btn btn-ink btn-sm" type="submit">Save</button>
           <button class="btn btn-orange btn-sm" type="button" data-sync ${s.feed_url ? '' : 'disabled'}>Save &amp; check now</button>
@@ -151,29 +208,23 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
       try { await save(); const r = await api('calendar-sync'); alert(syncSummary(r)); } catch (x) { alert((x as Error).message); }
       ctx.reload();
     });
+    el.querySelectorAll<HTMLElement>('[data-undismiss]').forEach((b) => b.addEventListener('click', async () => {
+      try { await api('undismiss', { ref: `event:${b.dataset.undismiss}` }); ctx.reload(); } catch (x) { alert((x as Error).message); }
+    }));
     form.querySelector<HTMLInputElement>('[name=feed_url]')!.addEventListener('input', (e) => {
       el.querySelector<HTMLButtonElement>('[data-sync]')!.disabled = !(e.target as HTMLInputElement).value.trim();
     });
   },
 
   async settings(el) {
-    const { site, routing, mail } = await api<{ site: any; routing: any[]; mail: boolean }>('settings');
+    const { site } = await api<{ site: any }>('settings');
     el.innerHTML = `
-      <p class="mnote" style="margin:0 0 14px;font-weight:700">Only admins see this tab. Settings save right away.</p>
+      <p class="mnote" style="margin:0 0 14px;font-weight:700">Only admins see this tab. Settings save right away. Where contact form messages go is under <strong>Contacts</strong>.</p>
       <form data-settings style="display:flex;flex-direction:column;gap:14px">
         <label class="field">Site tagline<input name="tagline" value="${esc(site.tagline)}"></label>
         <label class="field">Address<textarea name="address" rows="2" style="min-height:0">${esc(site.address)}</textarea></label>
         <label class="field">Phone<input name="phone" value="${esc(site.phone)}"></label>
         <label class="field">Facebook page<input name="facebook" value="${esc(site.facebook)}" inputmode="url"></label>
-        <div class="mitem" style="display:block">
-          <strong>Contact form routing</strong>
-          <p class="mnote">Each section’s address is set privately in that page’s <strong>Page settings</strong> and never shown on the site.${mail ? ' Messages are sent with Cloudflare Email Sending.' : ''} Messages are emailed only, not saved on the site.</p>
-          <label class="field" style="margin-top:10px">General Inquiry goes to<input type="email" name="general_email" value="${esc(site.general_email ?? '')}" placeholder="name@warsawbands.org"></label>
-          <div style="display:grid;grid-template-columns:1fr auto;gap:6px 12px;margin-top:12px;font-size:13px;align-items:center">
-            ${routing.map((r) => `<a href="/about/${esc(r.slug)}" style="font-weight:700">${esc(r.title)}</a><span style="font-weight:800;color:${r.contact_email ? '#2f6b3a' : '#9b1c1c'}">${r.contact_email ? '✓ Set' : 'Missing — add on page'}</span>`).join('')}
-          </div>
-          <p class="mnote" style="font-weight:700;color:${mail ? '#2f6b3a' : '#8a3409'}">${mail ? '● Cloudflare Email Sending connected' : '● Email sending not set up yet — the contact form can’t send messages until it is. See the README to turn it on.'}</p>
-        </div>
         <button class="btn btn-ink btn-sm" type="submit" style="align-self:flex-start">Save settings</button>
       </form>`;
     el.querySelector<HTMLFormElement>('[data-settings]')!.addEventListener('submit', async (e) => {

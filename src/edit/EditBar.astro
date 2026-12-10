@@ -1,10 +1,11 @@
 ---
 import { env } from 'cloudflare:workers';
 import './edit.css';
+import { DRAFT_COUNT_SQL } from '../lib/drafts';
 
 interface Props { user: { id: number; name: string; email: string; role: 'admin' | 'editor' }; label: string }
 const { user, label } = Astro.props;
-const drafts = (await env.DB.prepare('SELECT COUNT(DISTINCT entity || entity_id) AS n FROM drafts').first<{ n: number }>())?.n ?? 0;
+const drafts = (await env.DB.prepare(DRAFT_COUNT_SQL).first<{ n: number }>())?.n ?? 0;
 const initial = (user.name || user.email).trim().split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
 ---
 <div class="ebar" role="region" aria-label="Editing toolbar" data-role={user.role}>
