@@ -21,9 +21,12 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   published title, summary and header photo, so new pages get one automatically; tenor drum cutout when there's no photo.
   Drawn by Cloudflare Browser Rendering (`BROWSER` binding), stored in R2 as `og/about/<slug>-<hash>.png`; the hash
   changes when the content does. Bump `TEMPLATE` in og.ts after changing the look. Mockups: canvas page "Share images".
-- **Illustrated header images** (flat style, orange/black/cream, players with a range of skin tones; Bobbie asked for that):
-  the Pep Band page uses `public/images/pep-band-section.webp` (option E on canvas page "Pep Band image"; set in `pages.hero_image`).
-  Band Boosters uses `public/images/band-boosters-trailer.webp` (option J on canvas page "Band Boosters image"). Bobbie wanted crowded scenes (many players, woodwinds too).
+- **Illustrated header images** (flat style, orange/black/cream; set in `pages.hero_image`). Bobbie wanted crowded scenes
+  (many players, woodwinds too). Faces: the band is mostly white and Latino, so mostly light and tan skin tones with a couple
+  of dark browns (Bobbie said earlier drafts had too many dark tones). In use: Pep Band `pep-band-section.webp` (option E),
+  Band Boosters `band-boosters-trailer.webp` (J), Concert Band `concert-band-winds.webp` (K3), Jazz Band `jazz-band-stage.webp` (Z1),
+  Marching Band `marching-band-block.webp` (M2), Winter Percussion `winter-percussion-show.webp` (P2), all in `public/images/`.
+  Options are on canvas pages "Pep Band image", "Band Boosters image" and "Ensemble images". Winter Guard still uses a photo.
 - All styles are in `src/styles/global.css` (public) and `src/edit/edit.css` (editor UI only).
 
 ## How editing works (no separate admin area)

@@ -63,9 +63,14 @@ export function mountInline(host: HTMLElement, onChange: (html: string) => void)
     content: initial.replace(/<(\/?)h1\b/gi, '<$1h2'),
     editorProps: { attributes: { class: proseClass.replace('rte-host', ''), 'aria-label': 'Page text', role: 'textbox', 'aria-multiline': 'true' } },
   });
+  // The editor rewrites the page's HTML into its own form as it loads, so compare against that,
+  // not the original: just clicking in and out must not save a draft.
+  const html = () => (editor.isEmpty ? '' : editor.getHTML());
+  let last = html();
+  const emit = () => { const h = html(); if (h !== last) { last = h; onChange(h); } };
   let timer = 0;
-  editor.on('update', () => { clearTimeout(timer); timer = window.setTimeout(() => onChange(editor.isEmpty ? '' : editor.getHTML()), 1200); });
-  editor.on('blur', () => { clearTimeout(timer); onChange(editor.isEmpty ? '' : editor.getHTML()); });
+  editor.on('update', () => { clearTimeout(timer); timer = window.setTimeout(emit, 1200); });
+  editor.on('blur', () => { clearTimeout(timer); emit(); });
 
   const busy = wrap.querySelector<HTMLElement>('.rte-busy')!;
   const file = wrap.querySelector<HTMLInputElement>('input[type=file]')!;

@@ -81,8 +81,7 @@ $$<HTMLInputElement>('[data-e-input]').forEach((el) => {
 function richOnClick(el: HTMLElement, save: (html: string) => void) {
   const start = () => {
     if (document.body.classList.contains('preview') || el.classList.contains('rte-host')) return;
-    let last = el.innerHTML;
-    mountInline(el, (html) => { if (html !== last) { last = html; save(html); } });
+    mountInline(el, save); // only calls back when the text really changed
   };
   el.addEventListener('click', start);
   el.tabIndex = 0;
