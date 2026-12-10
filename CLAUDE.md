@@ -23,7 +23,7 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   changes when the content does. Bump `TEMPLATE` in og.ts after changing the look. Mockups: canvas page "Share images".
 - **Illustrated header images** (flat style, orange/black/cream, players with a range of skin tones; Bobbie asked for that):
   the Pep Band page uses `public/images/pep-band-section.webp` (option E on canvas page "Pep Band image"; set in `pages.hero_image`).
-  Band Boosters options are on canvas page "Band Boosters image". Bobbie wanted crowded scenes (many players, woodwinds too).
+  Band Boosters uses `public/images/band-boosters-trailer.webp` (option J on canvas page "Band Boosters image"). Bobbie wanted crowded scenes (many players, woodwinds too).
 - All styles are in `src/styles/global.css` (public) and `src/edit/edit.css` (editor UI only).
 
 ## How editing works (no separate admin area)
