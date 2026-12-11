@@ -39,5 +39,32 @@
 			"binding": "MEDIA",
 			"bucket_name": "warsawbands-media"
 		}
-	]
+		],
+	// Ticket sales proposal (branch "tickets"): its own Worker on workers.dev with its own copy of the database,
+	// so the team can try it without touching warsawbands.org. Deploy: npm run deploy:tickets
+	// Secret: npx wrangler secret put GIVEBUTTER_WEBHOOK_SECRET --name warsawbands-tickets
+	"env": {
+		"tickets": {
+			"name": "warsawbands-tickets",
+			"workers_dev": true,
+			"routes": [],
+			"triggers": { "crons": [] },
+			"d1_databases": [
+				{
+					"binding": "DB",
+					"database_name": "warsawbands-tickets",
+					"migrations_dir": "migrations"
+				}
+			],
+			"send_email": [{ "name": "EMAIL" }],
+			"vars": { "EMAIL_FROM": "website@warsawbands.org" },
+			"browser": { "binding": "BROWSER" },
+			"r2_buckets": [
+				{
+					"binding": "MEDIA",
+					"bucket_name": "warsawbands-media"
+				}
+			]
+		}
+	}
 }

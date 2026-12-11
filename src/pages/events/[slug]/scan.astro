@@ -1,0 +1,79 @@
+---
+/* Door scanner (editors). Same idea as the videoondemand door scanner: camera first, a slim bar on top, results over
+   the camera. Keeps the ticket list on this phone so it works with no internet; check-ins sync when it's back. */
+import { getTicketEventBySlug, ticketSummary } from '../../../lib/tickets';
+
+if (!Astro.locals.user) return Astro.redirect(`/admin/login?next=${encodeURIComponent(Astro.url.pathname)}`);
+const e = await getTicketEventBySlug(Astro.params.slug!);
+if (!e) return Astro.rewrite('/404');
+const sum = await ticketSummary(e.id);
+---
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Door · {e.title}</title><meta name="robots" content="noindex"><meta name="theme-color" content="#111111">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style is:global>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; background: #111; color: #fbefc4; font-family: Archivo, system-ui, sans-serif; overflow: hidden; }
+  video { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; background: linear-gradient(160deg, #2b2b2b, #0c0c0c); }
+  .top { position: fixed; top: 0; left: 0; right: 0; background: rgba(17,17,17,.88); padding: max(12px, env(safe-area-inset-top)) 16px 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px; z-index: 5; }
+  .top strong { display: block; font-size: 15px; }
+  .top small { display: block; font-size: 12px; color: #e9ddb3; }
+  .sync { display: flex; align-items: center; gap: 6px; font-size: 12px; margin-top: 2px; color: #e9ddb3; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #2fbf71; flex: 0 0 8px; }
+  .dot.off { background: #ffb23f; }
+  .tools { display: flex; gap: 8px; align-items: center; }
+  .pill { border: 2px solid #fbefc4; border-radius: 999px; padding: 7px 12px; font: 800 12px Archivo, sans-serif; color: #fbefc4; background: none; cursor: pointer; white-space: nowrap; }
+  .round { width: 34px; height: 34px; border-radius: 50%; border: 2px solid #fbefc4; display: flex; align-items: center; justify-content: center; background: none; color: #fbefc4; cursor: pointer; font-size: 15px; text-decoration: none; }
+  .frame { position: fixed; left: 50%; top: 42%; width: min(64vw, 300px); aspect-ratio: 1; transform: translate(-50%, -50%); border: 4px solid rgba(251,239,196,.9); border-radius: 26px; z-index: 2; box-shadow: 0 0 0 100vmax rgba(0,0,0,.25); }
+  .hint { position: fixed; left: 0; right: 0; top: calc(42% + min(32vw, 150px) + 18px); text-align: center; font-weight: 700; font-size: 14px; z-index: 2; text-shadow: 0 1px 3px #000; }
+  .card { position: fixed; left: 16px; right: 16px; bottom: max(24px, env(safe-area-inset-bottom)); border-radius: 26px; padding: 22px; z-index: 6; max-width: 560px; margin: 0 auto; }
+  .card .row { display: flex; gap: 16px; align-items: center; }
+  .ic { width: 64px; height: 64px; border-radius: 50%; display: flex; align-items: center; justify-content: center; flex: 0 0 64px; }
+  .word { font-family: Anton, Impact, sans-serif; font-size: 40px; line-height: .95; text-transform: uppercase; display: block; }
+  .who { display: block; font-weight: 800; font-size: 18px; margin-top: 6px; color: #fff; }
+  .meta { display: block; font-size: 13px; margin-top: 3px; }
+  .acts { margin-top: 16px; display: flex; gap: 8px; }
+  .acts button { flex: 1; font: 800 14px Archivo, sans-serif; padding: 11px 18px; border-radius: 999px; border: 2px solid #111; cursor: pointer; }
+  .b-white { background: #fff; color: #111; }
+  .b-orange { background: #e2571a; color: #111; box-shadow: 3px 4px 0 #111; }
+  .start { position: fixed; inset: 0; z-index: 8; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; text-align: center; background: #111; }
+  .start h1 { font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: 44px; text-transform: uppercase; margin: 0; color: #e2571a; line-height: 1; }
+  .start p { max-width: 420px; line-height: 1.5; margin: 0; }
+  .big { font: 800 17px Archivo, sans-serif; padding: 15px 28px; border-radius: 999px; border: 2px solid #111; background: #e2571a; color: #111; box-shadow: 3px 4px 0 #000; cursor: pointer; }
+  .sheet { position: fixed; inset: 0; z-index: 9; background: #fbefc4; color: #111; display: flex; flex-direction: column; }
+  .sheet header { display: flex; gap: 10px; padding: max(14px, env(safe-area-inset-top)) 16px 12px; background: #111; }
+  .sheet input { flex: 1; font: 600 17px Archivo, sans-serif; padding: 12px 14px; border-radius: 12px; border: 2px solid #111; }
+  .sheet ul { list-style: none; margin: 0; padding: 12px 16px 40px; overflow: auto; flex: 1; display: flex; flex-direction: column; gap: 8px; }
+  .sheet li { background: #fff; border: 2px solid #111; border-radius: 14px; padding: 12px 14px; display: flex; gap: 10px; align-items: center; }
+  .sheet li span { flex: 1; min-width: 0; }
+  .sheet li strong { display: block; }
+  .sheet li small { font-size: 13px; color: #5a4b3c; }
+  .sheet li button { font: 800 13px Archivo, sans-serif; padding: 9px 14px; border-radius: 999px; border: 2px solid #111; background: #111; color: #fbefc4; cursor: pointer; }
+  .sheet li .done { font-size: 13px; font-weight: 800; color: #2e7d46; }
+</style></head>
+<body data-event={e.id} data-title={e.title} data-sold={sum.sold}>
+  <video playsinline muted></video>
+  <canvas hidden></canvas>
+  <div class="top">
+    <span><strong>{e.title} · Door</strong><small data-count>{sum.checkedIn} of {sum.sold} in</small><span class="sync"><span class="dot" data-dot></span><span data-sync>Loading the ticket list…</span></span></span>
+    <span class="tools"><button type="button" class="pill" data-find>Find by name</button><button type="button" class="round" data-mute aria-label="Sound on">🔊</button><a class="round" href={`/events/${e.slug}#tickets`} aria-label="Close scanner">✕</a></span>
+  </div>
+  <div class="frame" aria-hidden="true"></div>
+  <div class="hint" data-hint>Point the camera at a ticket’s QR code</div>
+  <div class="card" data-card hidden></div>
+  <div class="start" data-start>
+    <h1>{e.title} · Door</h1>
+    <p>Scan tickets with this phone’s camera. The ticket list is saved on this phone, so scanning keeps working if the internet drops. Check-ins sync when it’s back.</p>
+    <button type="button" class="big" data-go>Start scanning</button>
+  </div>
+  <div class="sheet" data-sheet hidden>
+    <header><input type="search" placeholder="Name, code or ticket #" autocomplete="off" enterkeyhint="search" data-q><button type="button" class="round" data-close-sheet aria-label="Close" style="border-color:#fbefc4">✕</button></header>
+    <ul data-results></ul>
+  </div>
+  <script>
+    import { initScanner } from '../../../edit/door-scanner';
+    initScanner();
+  </script>
+</body></html>

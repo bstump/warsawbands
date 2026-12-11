@@ -1,0 +1,53 @@
+---
+/* Printable seller code cards (Manage → Students → Print code cards). 10 per US Letter page, cut along the borders. */
+import { listStudents, codeSpaced } from '../../lib/tickets';
+const students = await listStudents();
+const pages: (typeof students)[] = [];
+for (let i = 0; i < students.length; i += 10) pages.push(students.slice(i, i + 10));
+const host = Astro.url.host;
+---
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Seller code cards</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+  <style>
+    @page { size: letter; margin: .4in; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #e9ddb3; font-family: 'Archivo', system-ui, sans-serif; color: #111; }
+    .bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 24px; background: #111; color: #fbefc4; }
+    .bar button { font: 800 14px 'Archivo', sans-serif; background: #e2571a; color: #111; border: 2px solid #111; border-radius: 999px; padding: 10px 20px; cursor: pointer; }
+    .sheet { width: 7.7in; margin: 24px auto; background: #fff; padding: .2in; display: grid; grid-template-columns: 1fr 1fr; gap: .15in; }
+    .card { height: 1.9in; border: 2px solid #111; border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; break-inside: avoid; }
+    .top { display: flex; align-items: center; gap: 8px; font-size: 9px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; line-height: 1.2; }
+    .top img { height: 24px; }
+    .name { font-family: 'Anton', sans-serif; font-size: 24px; text-transform: uppercase; line-height: 1; margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .info { font-size: 11px; color: #5a4b3c; margin-top: 2px; min-height: 13px; }
+    .code { margin-top: auto; display: flex; justify-content: space-between; align-items: flex-end; gap: 8px; }
+    .code b { font: 800 28px/1 ui-monospace, 'SF Mono', Menlo, monospace; letter-spacing: .12em; background: #f3e2ae; border-radius: 8px; padding: 6px 10px; }
+    .code span { font-size: 10px; text-align: right; line-height: 1.35; }
+    .empty { max-width: 520px; margin: 60px auto; text-align: center; font-weight: 700; }
+    @media print { body { background: #fff; } .bar { display: none; } .sheet { margin: 0; padding: 0; width: auto; break-after: page; } .sheet:last-child { break-after: auto; } }
+  </style>
+</head>
+<body>
+  <div class="bar"><span><strong>Seller code cards</strong> · {students.length} {students.length === 1 ? 'student' : 'students'} · cut along the borders</span><button type="button" onclick="print()">Print</button></div>
+  {!students.length && <p class="empty">No students yet. Add them in Manage → Students.</p>}
+  {pages.map((p) => (
+    <div class="sheet">
+      {p.map((s) => (
+        <div class="card">
+          <div class="top"><img src="/images/logo-black.webp" alt=""><span>Warsaw Bands<br>Ticket seller</span></div>
+          <div class="name">{s.name}</div>
+          <div class="info">{s.info}</div>
+          <div class="code"><b>{codeSpaced(s.code)}</b><span>Record sales at<br><strong>{host}/sell</strong><br>Keep this code to yourself</span></div>
+        </div>
+      ))}
+    </div>
+  ))}
+</body>
+</html>

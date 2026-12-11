@@ -1,0 +1,50 @@
+---
+/* The public "Tickets" box on an event page (mockup "Event page · visitors · Buy tickets"). Check out → /events/<slug>/checkout. */
+import '../styles/tickets.css';
+import { icon } from '../lib/icons';
+import { money, money2, studentByCode, type TicketEvent } from '../lib/tickets';
+
+interface Props { event: TicketEvent; status: { open: boolean; left: number | null; closed: boolean; soldOut: boolean }; seller: string | null }
+const { event: e, status, seller } = Astro.props;
+const student = seller ? await studentByCode(seller) : null;
+const max = Math.min(20, status.left ?? 20);
+const qty = Math.min(max, 1) || 1;
+const first = student?.name.split(/\s+/)[0];
+---
+<form class="tx tx-buy" method="get" action={`/events/${e.slug}/checkout`} data-buy data-price={e.tix_price} data-max={max}>
+  <div class="tx-buy-top"><span class="tx-display">Tickets</span>{status.left !== null && !status.soldOut && <strong>{status.left} left</strong>}</div>
+  <div class="tx-buy-line">
+    <span><strong>{e.tix_name || `${e.title} ticket`}</strong><span>{money(e.tix_price)} each{e.tix_note ? ` · ${e.tix_note}` : ''}</span></span>
+    <span class="tx-step" role="group" aria-label="Number of tickets">
+      <button type="button" data-step="-1" aria-label="One fewer ticket" disabled={!status.open}>−</button>
+      <output data-qty aria-live="polite">{qty}</output>
+      <button type="button" data-step="1" aria-label="One more ticket" disabled={!status.open}>+</button>
+    </span>
+  </div>
+  <input type="hidden" name="qty" value={qty}>
+  {student ? (
+    <>
+      <div class="tx-seller"><Fragment set:html={icon('check', 18, '#2e7d46', 3)} /><span>Buying from <strong>{student.name}</strong>. This sale counts for {first}.</span></div>
+      <input type="hidden" name="seller" value={student.code}>
+    </>
+  ) : (
+    <div style="margin-top:14px"><label class="tx-field">Buying from a student? Their seller code<input name="seller" inputmode="numeric" maxlength="7" autocomplete="off" placeholder="6 digits (optional)"></label></div>
+  )}
+  <div class="tx-total"><span>Total</span><span class="tx-display" data-total>{money2(qty * e.tix_price)}</span></div>
+  <div style="margin-top:14px">
+    <button class="tx-btn ink lg full" type="submit" disabled={!status.open}><Fragment set:html={icon('lock', 18, '#fbefc4')} />Check out</button>
+  </div>
+  {!status.open && <p class="tx-closed">{status.soldOut ? 'Sold out. Thank you!' : 'Online ticket sales are closed. Tickets may still be available from band students or at the door.'}</p>}
+  <div class="tx-fine">Secure card payment by GiveButter · Apple Pay &amp; Google Pay. Tickets are emailed right away; show them on your phone or print them.</div>
+</form>
+<script>
+  document.querySelectorAll<HTMLFormElement>('[data-buy]').forEach((f) => {
+    const price = Number(f.dataset.price), max = Number(f.dataset.max);
+    const out = f.querySelector<HTMLOutputElement>('[data-qty]')!, input = f.querySelector<HTMLInputElement>('[name=qty]')!, total = f.querySelector<HTMLElement>('[data-total]')!;
+    f.querySelectorAll<HTMLButtonElement>('[data-step]').forEach((b) => b.addEventListener('click', () => {
+      const q = Math.max(1, Math.min(max, Number(input.value) + Number(b.dataset.step)));
+      input.value = String(q); out.textContent = String(q); total.textContent = `$${(q * price / 100).toFixed(2)}`;
+    }));
+    f.addEventListener('submit', () => { const s = f.querySelector<HTMLInputElement>('input[name=seller]:not([type=hidden])'); if (s && !s.value.trim()) s.disabled = true; });
+  });
+</script>

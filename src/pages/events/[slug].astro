@@ -5,6 +5,10 @@ import { getEvent, getEventMedia, listEvents, listPages, today } from '../../lib
 import { loadDrafts } from '../../lib/drafts';
 import { fmtLong, fmtTime, fmtMon, fmtDay, excerpt } from '../../lib/format';
 import { googleLink } from '../../lib/ics';
+import TicketsAdmin from '../../components/TicketsAdmin.astro';
+import BuyBox from '../../components/BuyBox.astro';
+import { getTicketEvent, onlineStatus, money } from '../../lib/tickets';
+import { icon } from '../../lib/icons';
 
 const editing = !!Astro.locals.user;
 const raw = await getEvent(Astro.params.slug!, editing);
@@ -30,6 +34,11 @@ const directions = `https://www.google.com/maps/dir/?api=1&destination=${encodeU
 const ref = `event:${event.id}`;
 const details = JSON.stringify({ id: event.id, date: event.date, time: event.time, time_tbd: !!event.time_tbd, city: event.city, state: event.state, location: event.location, page_id: event.page_id, ensembles: ensembles.map((p) => ({ id: p.id, title: p.title })) });
 const img = event.image || event.page_image;
+// Tickets (src/lib/tickets.ts): settings are live, not drafted.
+const tix = await getTicketEvent(raw.id);
+const selling = !!tix?.tix_on && !isPast;
+const sale = selling && tix ? await onlineStatus(tix) : null;
+const showBuy = selling && !!tix?.tix_online && !!tix?.gb_url;
 ---
 <Layout title={event.title} description={excerpt(event.body)} image={img} editLabel={`Event · ${event.title}`}>
   <section class="block b-orange">
@@ -40,6 +49,7 @@ const img = event.image || event.page_image;
         <div class="ev-tags" style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:22px">
           {groupTitle && <a class="tag tag-ink" href={`/about/${groupSlug}`} style="text-decoration:none">{groupTitle}</a>}
           {isPast && <span class="tag" style="background:var(--cream)">Past event</span>}
+          {!isPast && event.sync_kind === 'fundraiser' && <span class="tag" style="background:var(--cream)">Fundraiser</span>}
           {editing && (
             <span class="e-tools">
               <button type="button" class="e-pill" data-act={event.published ? 'hide' : 'show'} data-ref={ref}>{event.published ? 'Published · Hide' : event.sync_state === 'pending' ? 'From ParentSquare · Approve' : event.sync_state === 'removed' ? 'Removed from ParentSquare · Show' : (event.is_new ? 'Draft · not live yet' : 'Hidden · Show')}</button>
@@ -53,12 +63,17 @@ const img = event.image || event.page_image;
           <span class="fact"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2" aria-hidden="true"><path d="M12 21s-7-6.2-7-11a7 7 0 0114 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></svg>{place}</span>
           {editing && <button type="button" class="e-pill" data-act="event-details" data-json={details}>Edit date, time &amp; place</button>}
         </div>
-        {!isPast && (
+        {!isPast && (showBuy && tix ? (
+          <div class="btns tx" style="margin-top:26px">
+            <a class="tx-btn ink" href="#buy" style="font-size:16px;padding:13px 22px"><Fragment set:html={icon('ticket', 18, '#fbefc4')} />Buy tickets · {money(tix.tix_price)}</a>
+            <a class="tx-btn cream" href={`/events/${event.slug}.ics`}>Add to calendar</a>
+          </div>
+        ) : (
           <div class="btns" style="margin-top:26px">
             <a class="btn btn-ink" href={`/events/${event.slug}.ics`}>Add to calendar</a>
             <a class="btn btn-cream" href={googleLink(event, origin)} target="_blank" rel="noopener">Google Calendar</a>
           </div>
-        )}
+        ))}
       </div>
       <div class="ev-hero-art" data-e-img={editing ? `${ref}:image` : undefined}>
         {img ? <img src={img} alt="" width="800" height="880" /> : editing ? <div class="e-empty-img" style="aspect-ratio:4/4.4;border-radius:220px 220px 28px 28px">No photo yet</div> : null}
@@ -66,6 +81,26 @@ const img = event.image || event.page_image;
     </div>
   </section>
 
+  {editing && tix && !isPast && <TicketsAdmin event={tix} />}
+
+  {showBuy && tix && sale ? (
+  <section class="block sec">
+    <div class="wrap tx-ev">
+      <div>
+        <div class="prose" data-e-rich={editing ? `${ref}:body` : undefined} set:html={event.body || (editing ? '<p>Add a description…</p>' : '')} />
+        <div class="tx-details">
+          <h2>The details</h2>
+          <dl>
+            <dt>When</dt><dd>{fmtLong(event.date)} · {time}</dd>
+            <dt>Where</dt><dd><a href={directions} target="_blank" rel="noopener">{place}</a></dd>
+            {groupTitle && <><dt>Hosted by</dt><dd><a href={`/about/${groupSlug}`}>{groupTitle}</a></dd></>}
+          </dl>
+        </div>
+      </div>
+      <div class="tx-buy-col" id="buy"><BuyBox event={tix} status={sale} seller={Astro.url.searchParams.get('seller')} /></div>
+    </div>
+  </section>
+  ) : (
   <section class="block sec">
     <div class="wrap two-col">
       <div>
@@ -83,6 +118,7 @@ const img = event.image || event.page_image;
       </aside>
     </div>
   </section>
+  )}
 
   {(media.length > 0 || editing) && (
     <section class="block b-ink sec">

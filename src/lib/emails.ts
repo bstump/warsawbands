@@ -153,3 +153,42 @@ ${i.reset ? '' : creamBox(`<p style="${LABEL};margin-bottom:6px">What ${i.role}s
 
   return { subject, html, text };
 }
+
+/* ---------- Online ticket order ---------- */
+
+interface TicketsMail {
+  origin: string;
+  event: string;        // "Fish Fry"
+  when: string;         // "Fri, Jan 29, 2027 · 4:30 PM"
+  where: string;
+  buyer: string;
+  link: string;         // the buyer's ticket page
+  tickets: { no: string; code: string; qr: string }[];  // qr = image URL
+  total: string;
+}
+
+export function ticketsEmail(m: TicketsMail) {
+  const first = m.buyer.split(/\s+/)[0] || m.buyer;
+  const n = m.tickets.length;
+  const subject = `Your ${m.event} tickets`;
+  const rows = m.tickets.map((t, i) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-top:12px;border:2px solid #111111;border-radius:16px;border-collapse:separate"><tr>
+<td width="112" style="padding:12px"><img src="${esc(t.qr)}" width="96" height="96" alt="QR code for ticket ${esc(t.no)}" style="display:block;border:0"></td>
+<td style="padding:12px 12px 12px 0;font-family:${FONT}"><p style="margin:0;font-size:16px;font-weight:800">${esc(m.event)} &middot; ticket ${i + 1} of ${n}</p>
+<p style="margin:4px 0 0;font-family:ui-monospace,Menlo,monospace;font-size:18px;font-weight:800;letter-spacing:.08em">${esc(t.code)}</p>
+<p style="margin:2px 0 0;font-size:13px;color:#555555">No. ${esc(t.no)}</p></td></tr></table>`).join('');
+  const html = shell({
+    origin: m.origin, title: subject, preview: `${n} ${n === 1 ? 'ticket' : 'tickets'} for ${m.event} · ${m.when}`,
+    badge: 'Tickets', kicker: `You’re all set, ${first}!`, headline: m.event, headlineSize: m.event.length > 16 ? 44 : 60,
+    body: `<p style="margin:0;font-size:18px;line-height:1.5"><b>${n} ${n === 1 ? 'ticket' : 'tickets'}</b> &middot; ${esc(m.total)} paid<br>${esc(m.when)}<br>${esc(m.where)}</p>
+<p style="${LABEL};margin-top:22px">Show these at the door</p>
+${rows}
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:26px auto 0"><tr>
+<td style="background:#e2571a;border:3px solid #111111;border-radius:999px;border-right-width:7px;border-bottom-width:8px">
+<a href="${esc(m.link)}" style="display:inline-block;padding:14px 30px;font-family:${FONT};font-weight:800;font-size:17px;color:#111111;text-decoration:none">Open or print your tickets &rarr;</a>
+</td></tr></table>
+<p style="margin:16px 0 0;text-align:center;font-size:14px;color:#555555">Each person can show their own ticket, or one phone can show them all. A screenshot works too.</p>`,
+    footer: `Thanks for supporting the Warsaw Community High School Bands!<br><span style="color:#bbbbbb">Keep this email: it has your tickets. ${esc(new URL(m.origin).host)}</span>`,
+  });
+  const text = `You’re all set, ${first}!\n\n${n} ${n === 1 ? 'ticket' : 'tickets'} for ${m.event} · ${m.total} paid\n${m.when}\n${m.where}\n\n${m.tickets.map((t, i) => `Ticket ${i + 1} of ${n}: ${t.code} (No. ${t.no})`).join('\n')}\n\nOpen or print your tickets: ${m.link}\n\nShow them at the door on your phone or printed.`;
+  return { subject, html, text };
+}

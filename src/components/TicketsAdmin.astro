@@ -1,0 +1,141 @@
+---
+/* Editors only: the event's Tickets section (mockup "Event page · signed in · new Tickets section"). */
+import '../styles/tickets.css';
+import { icon } from '../lib/icons';
+import { ticketSummary, listBlocks, listOrders, listAllTickets, listStudents, money, money2, no4, ranges, stamp, showCode, shortName, type TicketEvent } from '../lib/tickets';
+
+interface Props { event: TicketEvent }
+const { event: e } = Astro.props;
+const [sum, blocks, orders, all, students] = await Promise.all([
+  ticketSummary(e.id), listBlocks(e.id), listOrders(e.id), listAllTickets(e.id), listStudents(),
+]);
+const on = !!e.tix_on;
+const raised = sum.sold * e.tix_price;
+const byCard = sum.online * e.tix_price;
+const fmtPrice = (e.tix_price / 100).toFixed(2);
+const closeVal = e.tix_close ?? '';
+const nums = (s: string | null) => (s ? s.split(',').map(Number) : []);
+const orderRow = (o: (typeof orders)[number]) => ({ ...o, nums: nums(o.nos) });
+const latest = orders.slice(0, 3).map(orderRow);
+const allOrders = orders.map(orderRow);
+const base = `/events/${e.slug}`;
+const studentsJson = JSON.stringify(students.map((s) => ({ id: s.id, name: s.name, code: s.code, info: s.info })));
+const statusOf = (t: (typeof all)[number]) => t.void ? 'Void' : t.checked_in_at ? 'Checked in' : t.sold_at ? 'Sold' : 'With student';
+const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/transactions/${encodeURIComponent(tid)}` : 'https://dashboard.givebutter.com/transactions';
+---
+<section class="tx tx-admin" id="tickets" data-tix={e.id} data-slug={e.slug} data-students={studentsJson} data-next={String((all.reduce((m, t) => Math.max(m, t.no), 0)) + 1)} data-price={e.tix_price} data-title={e.title} data-date={e.date}>
+  <div class="tx-admin-head">
+    <span class="tx-display">Tickets</span><span class="tx-pill">Editors only</span>
+    <span style="flex:1"></span>
+    <span class="tx-switch"><button type="button" class="tx-toggle" role="switch" aria-checked={on ? 'true' : 'false'} data-set="tix_on" aria-label="Selling tickets for this event"></button>Selling tickets for this event</span>
+  </div>
+  <p class="tx-admin-intro">Visitors see a “Buy tickets” box on this page. Printed tickets come in blocks handed to students; every ticket has its own code and QR code, scanned at the door.</p>
+
+  {on && <>
+  <div class="tx-settings">
+    <label class="tx-field" style="width:150px">Price per ticket<input data-set="tix_price" inputmode="decimal" value={`$${fmtPrice}`} aria-label="Price per ticket"></label>
+    <label class="tx-field" style="width:150px">Tickets for this event<input data-set="tix_limit" inputmode="numeric" value={e.tix_limit ?? ''} placeholder="No limit"><span class="hint">Stop selling at this many</span></label>
+    <div class="tx-field" style="width:220px">Sell online<span class="tx-switch" style="margin-top:6px;padding:12px 0;font-size:15px"><button type="button" class="tx-toggle" role="switch" aria-checked={e.tix_online ? 'true' : 'false'} data-set="tix_online" aria-label="Sell online"></button>Open on the event page</span></div>
+    <label class="tx-field" style="width:220px">Online sales close<input type="datetime-local" data-set="tix_close" value={closeVal}></label>
+    <div class="note">Card payments go through <strong>GiveButter</strong> to the Band Boosters account. Buyers can give a student’s seller code so the sale counts for them.</div>
+    <label class="tx-field" style="flex:1 1 340px">GiveButter campaign link<input data-set="gb_url" inputmode="url" value={e.gb_url ?? ''} placeholder="https://givebutter.com/…"><span class="hint">The event’s ticket campaign. Buyers pay there; GiveButter tells the site when they have.</span></label>
+    <label class="tx-field" style="flex:1 1 220px">What buyers get<input data-set="tix_name" value={e.tix_name ?? ''} placeholder={`${e.title} ticket`}></label>
+    <label class="tx-field" style="flex:1 1 220px">Small print<input data-set="tix_note" value={e.tix_note ?? ''} placeholder="e.g. kids under 5 free"></label>
+  </div>
+
+  <div class="tx-stats">
+    <div class="tx-stat orange"><b>{sum.sold}</b><strong>Tickets sold</strong><small>{e.tix_limit ? `of ${e.tix_limit} · ` : ''}{money(raised)} raised</small></div>
+    <div class="tx-stat"><b>{sum.online}</b><strong>Sold online</strong><small>{money(byCard)} by card · {sum.credited} credited to students</small></div>
+    <div class="tx-stat"><b>{sum.byStudents}</b><strong>Sold by students</strong><small>cash &amp; checks they turn in</small></div>
+    <div class="tx-stat"><b>{sum.out}</b><strong>With students, not sold yet</strong><small>in {sum.blocks} {sum.blocks === 1 ? 'block' : 'blocks'}</small></div>
+    <div class="tx-stat"><b>{sum.checkedIn || '—'}</b><strong>Checked in</strong><small>counts up at the door on the night</small></div>
+  </div>
+
+  <div class="tx-actions">
+    <button type="button" class="tx-btn orange" data-make><Fragment set:html={icon('plus')} />Make ticket blocks</button>
+    <a class="tx-btn cream" href={`${base}/tickets/print`} target="_blank"><Fragment set:html={icon('print')} />Print tickets</a>
+    <a class="tx-btn cream" href={`${base}/tickets/door-list`} target="_blank"><Fragment set:html={icon('list')} />Print door list</a>
+    <a class="tx-btn ink" href={`${base}/scan`}><Fragment set:html={icon('scan', 18, '#fbefc4')} />Open door scanner</a>
+    <a class="tx-btn ghost" href={`${base}/tickets.csv`} style="font-size:14px"><Fragment set:html={icon('download')} />Download spreadsheet</a>
+  </div>
+
+  <div class="tx-tabs" role="tablist">
+    <button type="button" role="tab" aria-selected="true" data-tab="blocks">Ticket blocks · {blocks.length}</button>
+    <button type="button" role="tab" aria-selected="false" data-tab="orders">Online orders · {orders.length}</button>
+    <button type="button" role="tab" aria-selected="false" data-tab="all">All tickets · {sum.issued}</button>
+    <span class="search"><input type="search" placeholder="Search name, code or ticket # …" aria-label="Search tickets" data-search></span>
+  </div>
+
+  <div data-panel="blocks" style="margin-top:18px">
+    {blocks.length ? (
+      <div class="tx-scroll"><table class="tx-table round">
+        <thead><tr><th>Block</th><th>Student</th><th>Tickets</th><th>Sold</th><th>Buyers on file</th><th>Printed</th><th></th></tr></thead>
+        <tbody>
+          {blocks.map((b) => (
+            <tr data-q={`${b.letter} ${b.student ?? ''} ${b.student_code ?? ''} ${no4(b.first_no)} ${no4(b.last_no)}`.toLowerCase()}>
+              <td><span class="tx-display" style="font-size:26px">{b.letter}</span></td>
+              <td><strong style="display:block">{b.student ?? 'No student'}</strong><small>{b.student_code ? `Seller code ${b.student_code.slice(0, 3)} ${b.student_code.slice(3)}` : ''}{b.nth > 1 ? ` · ${b.nth === 2 ? '2nd' : b.nth === 3 ? '3rd' : `${b.nth}th`} block` : ''}</small></td>
+              <td class="num">#{no4(b.first_no)}–{no4(b.last_no)}</td>
+              <td>{b.total ? <span class:list={['tx-bar', { full: b.sold === b.total }]}><span><i style={`width:${Math.round(b.sold / b.total * 100)}%`}></i></span><strong>{b.sold}/{b.total}</strong></span> : <span class="tx-pill cream">Void</span>}</td>
+              <td style="font-size:14px">{b.buyers} of {b.sold}{b.buyers < b.sold && <span class="tx-missing"> · {b.sold - b.buyers} missing</span>}</td>
+              <td style="font-size:14px">{b.printed_at ? stamp(b.printed_at, false).split(',')[0] : <span class="tx-pill orange">Not printed</span>}</td>
+              <td class="acts">
+                <a class="tx-btn white xs" href={`${base}/tickets/print?block=${b.id}`} target="_blank"><Fragment set:html={icon('print', 15)} />Print</a>
+                <button type="button" class="tx-btn white xs" data-sales={b.id}><Fragment set:html={icon('list', 15)} />Sales</button>
+                <button type="button" class="tx-more" data-menu={b.id} data-letter={b.letter} aria-label={`More for block ${b.letter}`}>⋯</button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table></div>
+    ) : <div class="tx-empty">No ticket blocks yet. Use <strong>Make ticket blocks</strong> to print numbered tickets for students to sell.</div>}
+    <p class="tx-help"><strong>Sales</strong> opens the block’s ticket list to type in who bought each one (students can do this themselves with their code). <strong>⋯</strong> has Reassign, Take back unsold tickets and Void.</p>
+    <h3 class="tx-h3"><span class="tx-display">Latest online orders</span><span style="font-size:14px;font-weight:600">(Online orders tab)</span></h3>
+    {latest.length ? <div class="tx-scroll"><table class="tx-table">
+      <thead><tr><th>Buyer</th><th>Tickets</th><th>Credit to</th><th>When</th><th>Paid</th><th></th></tr></thead>
+      <tbody>{latest.map((o) => (
+        <tr>
+          <td><strong style="display:block">{o.name}</strong><small>{o.email}</small></td>
+          <td style="font-weight:700">{o.qty} · <span style="font-weight:500">#{ranges(o.nums)}</span></td>
+          <td>{o.seller ?? '—'}</td>
+          <td style="font-size:14px">{stamp(o.paid_at ?? o.created_at, false)}</td>
+          <td style="font-weight:800">{o.status === 'refunded' ? <span class="tx-pill cream">Refunded</span> : <>{money(o.amount)} <span class="tx-pill green">Card</span></>}</td>
+          <td class="acts">{o.status === 'refunded' ? null : <><button type="button" class="tx-btn white xs" data-resend={o.id}>Resend</button> <a class="tx-btn white xs" href={gbTxUrl(o.gb_tid)} target="_blank" rel="noopener">Refund</a></>}</td>
+        </tr>))}</tbody>
+    </table></div> : <div class="tx-empty">No online orders yet.{!e.gb_url && ' Add the GiveButter campaign link above to start selling online.'}</div>}
+  </div>
+
+  <div data-panel="orders" hidden style="margin-top:18px">
+    {allOrders.length ? <div class="tx-scroll"><table class="tx-table">
+      <thead><tr><th>Buyer</th><th>Tickets</th><th>Credit to</th><th>When</th><th>Paid</th><th></th></tr></thead>
+      <tbody>{allOrders.map((o) => (
+        <tr data-q={`${o.name} ${o.email} ${o.phone} ${o.seller ?? ''} ${o.nums.map(no4).join(' ')}`.toLowerCase()}>
+          <td><strong style="display:block">{o.name}</strong><small>{o.email}{o.phone && ` · ${o.phone}`}</small></td>
+          <td style="font-weight:700">{o.qty} · <span style="font-weight:500">#{ranges(o.nums)}</span></td>
+          <td>{o.seller ?? '—'}</td>
+          <td style="font-size:14px">{stamp(o.paid_at ?? o.created_at, false)}</td>
+          <td style="font-weight:800">{o.status === 'refunded' ? <span class="tx-pill cream">Refunded</span> : <>{money(o.amount)} <span class="tx-pill green">Card</span></>}</td>
+          <td class="acts">{o.status === 'refunded' ? null : <><button type="button" class="tx-btn white xs" data-resend={o.id}>Resend</button> <a class="tx-btn white xs" href={gbTxUrl(o.gb_tid)} target="_blank" rel="noopener">Refund</a></>}</td>
+        </tr>))}</tbody>
+    </table></div> : <div class="tx-empty">No online orders yet.</div>}
+  </div>
+
+  <div data-panel="all" hidden style="margin-top:18px">
+    {all.length ? <div class="tx-scroll"><table class="tx-table">
+      <thead><tr><th>No.</th><th>Code</th><th>Status</th><th>Buyer</th><th>From</th><th>Issued</th></tr></thead>
+      <tbody>{all.map((t) => (
+        <tr data-q={`${no4(t.no)} ${t.code} ${showCode(t.code)} ${t.buyer_name} ${t.buyer_contact} ${t.seller ?? ''}`.toLowerCase()}>
+          <td class="num">{no4(t.no)}</td>
+          <td style="font-family:ui-monospace,Menlo,monospace;font-weight:800;letter-spacing:.06em">{showCode(t.code)}</td>
+          <td>{statusOf(t)}{t.checked_in_at && <small>{stamp(t.checked_in_at, false)}</small>}</td>
+          <td>{t.buyer_name || <span class="tx-missing">{t.sold_at ? 'No buyer on file' : '—'}</span>}{t.buyer_contact && <small>{t.buyer_contact}</small>}</td>
+          <td>{t.order_id ? `Online${t.seller ? ` · ${shortName(t.seller)}` : ''}` : `Block ${t.letter} · ${shortName(t.seller)}`}{t.paid_by && <small>{t.paid_by === 'card' ? 'Card' : t.paid_by === 'check' ? 'Check' : 'Cash'}</small>}</td>
+          <td style="font-size:14px">{stamp(t.issued_at, false)}</td>
+        </tr>))}</tbody>
+    </table></div> : <div class="tx-empty">No tickets yet.</div>}
+  </div>
+  </>}
+</section>
+<script>
+  import '../edit/tickets-admin';
+</script>

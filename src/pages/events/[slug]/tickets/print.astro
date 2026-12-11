@@ -1,0 +1,83 @@
+---
+/* Printed tickets (mockup "Printed tickets · Letter, 10 a page"). Editors only. ?block=1,2 or all blocks. */
+import { getTicketEventBySlug, blockTickets, listBlocks, markPrinted, no4, showCode, qrSvg, stamp, money } from '../../../../lib/tickets';
+import { fmtShort, fmtDow, fmtTime } from '../../../../lib/format';
+import { env } from 'cloudflare:workers';
+
+if (!Astro.locals.user) return Astro.redirect(`/admin/login?next=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}`);
+const e = await getTicketEventBySlug(Astro.params.slug!);
+if (!e) return Astro.rewrite('/404');
+const want = (Astro.url.searchParams.get('block') ?? '').split(',').map(Number).filter(Boolean);
+const blocks = (await listBlocks(e.id)).filter((b) => !want.length || want.includes(b.id));
+const host = e.id ? await env.DB.prepare('SELECT p.title FROM events ev JOIN pages p ON p.id = ev.page_id WHERE ev.id = ?').bind(e.id).first<{ title: string }>() : null;
+const hostName = `Warsaw ${host?.title ?? 'Bands'}`;
+const hostWords = hostName.split(' ');
+const hostLines = hostWords.length > 2 ? [hostWords.slice(0, 2).join(' '), hostWords.slice(2).join(' ')] : [hostName];
+const when = `${fmtDow(e.date)}, ${fmtShort(e.date)}${e.time && !e.time_tbd ? ` · ${fmtTime(e.time, 0)}` : ''}`;
+const where = e.location || `${e.city}, ${e.state}`;
+const titleSize = e.title.length <= 12 ? 38 : e.title.length <= 18 ? 30 : 24;
+const pages: { head: string; tickets: Awaited<ReturnType<typeof blockTickets>>; seller: string }[] = [];
+for (const b of blocks) {
+  const t = (await blockTickets(b.id)).filter((x) => !x.void);
+  const code = b.student_code ? ` (${b.student_code.slice(0, 3)} ${b.student_code.slice(3)})` : '';
+  for (let i = 0; i < t.length; i += 10) pages.push({ head: `${e.title} · Block ${b.letter} · ${b.student ?? 'No student'}${code} · #${no4(b.first_no)}–${no4(b.last_no)}`, tickets: t.slice(i, i + 10), seller: b.student ?? '' });
+}
+await markPrinted(blocks.map((b) => b.id));
+---
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Tickets · {e.title}</title><meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  @page { size: letter; margin: 0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #ddd; font-family: Archivo, system-ui, sans-serif; color: #111; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .bar { position: sticky; top: 0; background: #111; color: #fbefc4; padding: 12px 20px; display: flex; gap: 14px; align-items: center; font-weight: 700; z-index: 2; }
+  .bar button { font: 800 15px Archivo, sans-serif; padding: 10px 20px; border-radius: 999px; border: 2px solid #111; background: #e2571a; cursor: pointer; }
+  .sheet { width: 8.5in; height: 11in; background: #fff; margin: 20px auto; padding: 40px 36px 0; position: relative; break-after: page; overflow: hidden; }
+  .head { display: flex; justify-content: space-between; align-items: baseline; font-size: 11px; font-weight: 700; color: #444; }
+  .grid { display: grid; grid-template-columns: 360px 360px; gap: 12px 24px; margin-top: 12px; }
+  .t { width: 360px; height: 180px; border: 2px solid #111; border-radius: 10px; display: flex; overflow: hidden; background: #fff; break-inside: avoid; }
+  .l { flex: 1; min-width: 0; padding: 12px 14px; display: flex; flex-direction: column; }
+  .brand { display: flex; align-items: center; gap: 8px; }
+  .brand img { height: 26px; width: auto; }
+  .brand span { font-size: 9px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; line-height: 1.2; }
+  .title { font-family: Anton, Impact, sans-serif; line-height: .95; margin-top: 8px; text-transform: uppercase; }
+  .meta { font-size: 11px; font-weight: 700; margin-top: 4px; line-height: 1.35; }
+  .foot { margin-top: auto; display: flex; justify-content: space-between; align-items: flex-end; font-size: 10px; }
+  .foot strong { font-size: 15px; }
+  .r { width: 112px; border-left: 2px dashed #111; padding: 8px 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+  .code { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; font-weight: 800; letter-spacing: .06em; }
+  .no { font-size: 10px; font-weight: 700; }
+  .iss { font-size: 8px; color: #444; text-align: center; line-height: 1.2; }
+  .cut { margin-top: 12px; font-size: 10px; color: #555; text-align: center; }
+  .page-no { position: absolute; top: 40px; right: 36px; }
+  @media print { body { background: #fff; } .bar { display: none; } .sheet { margin: 0; } }
+</style></head>
+<body>
+  <div class="bar">{pages.length ? <><button type="button" onclick="window.print()">Print</button><span>{pages.reduce((n, p) => n + p.tickets.length, 0)} tickets on {pages.length} {pages.length === 1 ? 'page' : 'pages'} · Letter paper, 100% scale (not “fit to page”)</span></> : <span>No tickets to print yet. Make ticket blocks on the event page first.</span>}</div>
+  {pages.map((p, i) => (
+    <div class="sheet">
+      <div class="head"><span>{p.head}</span><span>Page {i + 1} of {pages.length}</span></div>
+      <div class="grid">
+        {p.tickets.map((t) => (
+          <div class="t">
+            <div class="l">
+              <div class="brand"><img src="/images/logo-black.webp" alt=""><span set:html={hostLines.join('<br>')}></span></div>
+              <div class="title" style={`font-size:${titleSize}px`}>{e.title}</div>
+              <div class="meta">{when}<br>{where}</div>
+              <div class="foot"><span>{p.seller ? `Sold by ${p.seller}` : ''}</span><strong>{money(e.tix_price)}</strong></div>
+            </div>
+            <div class="r">
+              <Fragment set:html={qrSvg(t.code, 86)} />
+              <div class="code">{showCode(t.code)}</div>
+              <div class="no">No. {no4(t.no)}</div>
+              <div class="iss">Issued {stamp(t.issued_at, false)}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div class="cut">Cut along the outlines. Each code works once at the door. Prints fine in black and white.</div>
+    </div>
+  ))}
+</body></html>

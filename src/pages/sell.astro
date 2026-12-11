@@ -1,0 +1,180 @@
+---
+/* Student seller page (mockup "Phone · student seller page"). Students sign in with their 6-digit seller code
+   (no account), record who bought their paper tickets, and share their own buy link. */
+import Layout from '../layouts/Layout.astro';
+import Header from '../components/Header.astro';
+import '../styles/tickets.css';
+import { icon } from '../lib/icons';
+import { studentByCode, sellerEvents, sellerView, recordSale, parseNos, no4, lastFirst, codeSpaced, type Student } from '../lib/tickets';
+
+const COOKIE = 'wb_seller';
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+Astro.response.headers.set('X-Robots-Tag', 'noindex');
+const secure = Astro.url.protocol === 'https:';
+let student: Student | null = null, error = '', signinError = '';
+const form = { nos: '', name: '', contact: '', paid_by: 'cash' };
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  const act = String(fd.get('act') ?? '');
+  if (act === 'signin') {
+    student = await studentByCode(String(fd.get('code') ?? ''));
+    if (student) {
+      Astro.cookies.set(COOKIE, student.code, { path: '/', httpOnly: true, sameSite: 'lax', secure, maxAge: 60 * 60 * 24 * 120 });
+      return Astro.redirect('/sell', 303);
+    }
+    await new Promise((r) => setTimeout(r, 800)); // slows down guessing codes
+    signinError = 'That code doesn’t match a student. Check it with your director.';
+  } else if (act === 'signout') {
+    Astro.cookies.delete(COOKIE, { path: '/' });
+    return Astro.redirect('/sell', 303);
+  } else if (act === 'sale') {
+    student = await studentByCode(Astro.cookies.get(COOKIE)?.value ?? '');
+    if (!student) return Astro.redirect('/sell', 303);
+    form.nos = String(fd.get('nos') ?? ''); form.name = String(fd.get('name') ?? ''); form.contact = String(fd.get('contact') ?? ''); form.paid_by = String(fd.get('paid_by') ?? 'cash');
+    const eventId = Number(fd.get('event'));
+    try {
+      const nos = parseNos(form.nos);
+      if (!(await sellerEvents(student.id)).some((e) => e.id === eventId)) throw new Error('This event isn’t open for sales.');
+      await recordSale(eventId, nos, { name: form.name, contact: form.contact, paid_by: form.paid_by }, student.id);
+      const back = new URL('/sell', Astro.url); back.searchParams.set('event', String(eventId)); back.searchParams.set('saved', nos.map(no4).join(', ')); back.searchParams.set('to', form.name.trim());
+      return Astro.redirect(back.pathname + back.search, 303);
+    } catch (x) { error = (x as Error).message; }
+  }
+}
+student ??= await studentByCode(Astro.cookies.get(COOKIE)?.value ?? '');
+if (!student && Astro.cookies.has(COOKIE)) Astro.cookies.delete(COOKIE, { path: '/' });
+
+const events = student ? await sellerEvents(student.id) : [];
+const pick = Number(Astro.url.searchParams.get('event')) || null;
+const ev = events.find((e) => e.id === pick) ?? events[0] ?? null;
+const view = student && ev ? await sellerView(ev.id, student.id) : null;
+const saved = Astro.url.searchParams.get('saved'), savedTo = Astro.url.searchParams.get('to');
+const first = student?.name.trim().split(/\s+/)[0] ?? '';
+const shareUrl = student && ev ? `${Astro.url.origin}/events/${ev.slug}?seller=${student.code}` : '';
+const canShare = !!(ev && ev.tix_online && ev.gb_url);
+---
+<Layout title="Sell tickets" description="Record your ticket sales.">
+  <section class="block b-orange" style="border-bottom:3px solid var(--ink)"><Header /></section>
+  <div class="tx tx-narrow">
+    <div class="tx-kicker">{Astro.url.host}/sell</div>
+    {!student ? (
+      <>
+      <h1 class="tx-display" style="font-size:54px;margin-top:6px">Sell tickets</h1>
+      <p class="tx-sub">Type the 6-digit seller code your director gave you.</p>
+      <form method="post" class="tx-stack" style="margin-top:16px">
+        <input type="hidden" name="act" value="signin">
+        {signinError && <p class="tx-err" role="alert">{signinError}</p>}
+        <label class="tx-field mono">Seller code<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" required placeholder="000 000" style="font-size:22px"></label>
+        <button class="tx-btn orange lg full" type="submit">Sign in</button>
+      </form>
+      </>
+    ) : (
+      <>
+      <h1 class="tx-display" style="font-size:54px;margin-top:6px">Hi, {first}!</h1>
+      <form method="post" class="tx-sub" style="font-size:14px;margin-top:6px">
+        <input type="hidden" name="act" value="signout">
+        Signed in with seller code {codeSpaced(student.code)} · <button type="submit" class="tx-linkbtn">Not you?</button>
+      </form>
+      {events.length > 1 && (
+        <nav class="tx-evpick" aria-label="Events">{events.map((e) => <a href={`/sell?event=${e.id}`} aria-current={e.id === ev?.id ? 'page' : undefined}>{e.title}</a>)}</nav>
+      )}
+      {!ev || !view ? (
+        <div class="tx-empty" style="margin-top:18px">You don’t have any tickets to sell right now. Your director will give you a block of tickets when sales open.</div>
+      ) : (
+        <>
+          <div class="tx-stats two" style="gap:10px;margin-top:16px">
+            <div class="tx-stat"><b>{view.sold}</b><strong>Sold</strong><small>{ev.title}</small></div>
+            <div class="tx-stat"><b>{view.left}</b><strong>Left</strong><small>in your blocks</small></div>
+          </div>
+          {saved && <div class="tx-ok" role="status" style="margin-top:16px"><Fragment set:html={icon('check', 24, '#fff', 3)} /><span><strong>Sale saved</strong><span>No. {saved}{savedTo ? ` · ${savedTo}` : ''}</span></span></div>}
+          <form method="post" class="tx-card" style="border-radius:20px;padding:16px;margin-top:16px" data-sale>
+            <input type="hidden" name="act" value="sale"><input type="hidden" name="event" value={ev.id}>
+            <h2 class="tx-display" style="font-size:26px;margin:0">Record a sale</h2>
+            {error && <p class="tx-err" role="alert" style="margin-top:12px">{error}</p>}
+            <div class="tx-stack" style="gap:10px;margin-top:12px">
+              <label class="tx-field">Ticket numbers<input name="nos" required inputmode="numeric" placeholder="0080, 0081" value={form.nos} data-nos><span class="hint"><button type="button" class="tx-linkbtn" data-scan>Or scan them with the camera</button></span></label>
+              <label class="tx-field">Buyer’s name<input name="name" required autocomplete="off" value={form.name}></label>
+              <label class="tx-field">Phone or email<input name="contact" autocomplete="off" value={form.contact}></label>
+              <div class="tx-seg" role="radiogroup" aria-label="Paid by">
+                <label><input type="radio" name="paid_by" value="cash" checked={form.paid_by !== 'check'}><span>Cash</span></label>
+                <label><input type="radio" name="paid_by" value="check" checked={form.paid_by === 'check'}><span>Check</span></label>
+              </div>
+            </div>
+            <div style="margin-top:12px"><button class="tx-btn orange full" type="submit" style="font-size:16px">Save sale</button></div>
+          </form>
+          {canShare && (
+            <div class="tx-ink-card" style="margin-top:16px">
+              <strong>Selling to someone far away?</strong>
+              <span>Send your link. They pay by card and the sale still counts for you.</span>
+              <div style="margin-top:12px"><button type="button" class="tx-btn orange sm" data-share={shareUrl} data-title={`Tickets for ${ev.title}`}><Fragment set:html={icon('share', 16)} /><span data-share-label>Share my link</span></button></div>
+            </div>
+          )}
+          {view.blocks.map((b) => (
+            <section style="margin-top:18px">
+              <h2 class="tx-display" style="font-size:22px;margin:0">Block {b.letter} · #{no4(b.first_no)}–{no4(b.last_no)}</h2>
+              <div style="margin-top:6px">
+                {b.tickets.map((t) => (
+                  <div class="tx-nos"><strong>No. {no4(t.no)}</strong>{t.sold_at ? <span>{t.buyer_name ? lastFirst(t.buyer_name) : 'Sold'}</span> : <span class="tx-missing">Not sold yet</span>}</div>
+                ))}
+              </div>
+            </section>
+          ))}
+          <div class="tx-camera" data-camera hidden>
+            <video playsinline muted></video><canvas hidden></canvas>
+            <div class="tx-camera-bar"><span data-cam-msg>Point the camera at a ticket’s QR code</span><button type="button" class="tx-btn cream sm" data-cam-done>Done</button></div>
+          </div>
+          <script type="application/json" data-codes set:html={JSON.stringify(view.codes)}></script>
+        </>
+      )}
+      </>
+    )}
+  </div>
+</Layout>
+
+<script>
+  import jsQR from 'jsqr';
+  const share = document.querySelector<HTMLButtonElement>('[data-share]');
+  share?.addEventListener('click', async () => {
+    const url = share.dataset.share!, label = share.querySelector('[data-share-label]')!;
+    if (navigator.share) { try { await navigator.share({ title: share.dataset.title, url }); } catch {} return; }
+    await navigator.clipboard.writeText(url); label.textContent = 'Link copied';
+    setTimeout(() => (label.textContent = 'Share my link'), 2500);
+  });
+
+  const cam = document.querySelector<HTMLElement>('[data-camera]');
+  const scanBtn = document.querySelector('[data-scan]');
+  if (cam && scanBtn) {
+    const codes: Record<string, number> = JSON.parse(document.querySelector('[data-codes]')!.textContent || '{}');
+    const nosIn = document.querySelector<HTMLInputElement>('[data-nos]')!, msg = cam.querySelector('[data-cam-msg]')!;
+    const video = cam.querySelector('video')!, canvas = cam.querySelector('canvas')!, g = canvas.getContext('2d', { willReadFrequently: true })!;
+    let stream: MediaStream | null = null, on = false;
+    const stop = () => { on = false; stream?.getTracks().forEach((t) => t.stop()); stream = null; cam.hidden = true; };
+    const add = (n: number) => {
+      const have = nosIn.value.split(/[,\s]+/).filter(Boolean);
+      const s = String(n).padStart(4, '0');
+      if (!have.some((h) => Number(h.replace(/\D/g, '')) === n)) nosIn.value = [...have, s].join(', ');
+      msg.textContent = `Added No. ${s}. Scan the next one, or tap Done.`; navigator.vibrate?.(60);
+    };
+    const tick = () => {
+      if (!on) return;
+      if (video.readyState >= 2) {
+        const w = 480, h = Math.round(w * video.videoHeight / video.videoWidth) || 360;
+        canvas.width = w; canvas.height = h; g.drawImage(video, 0, 0, w, h);
+        const r = jsQR(g.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' });
+        if (r?.data) {
+          const c = r.data.toUpperCase().replace(/[^A-Z0-9]/g, '');
+          if (codes[c]) add(codes[c]); else msg.textContent = 'That ticket isn’t in your blocks.';
+        }
+      }
+      setTimeout(tick, 250);
+    };
+    scanBtn.addEventListener('click', async () => {
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+        video.srcObject = stream; await video.play(); cam.hidden = false; on = true; tick();
+      } catch { alert('The camera isn’t available. Type the ticket numbers instead.'); }
+    });
+    cam.querySelector('[data-cam-done]')!.addEventListener('click', stop);
+  }
+</script>

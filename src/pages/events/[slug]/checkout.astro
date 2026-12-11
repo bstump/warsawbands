@@ -1,0 +1,60 @@
+---
+/* Checkout (mockup "Phone 2 · checkout"): the buyer's details, then pay on GiveButter. Saves a pending order first,
+   so the GiveButter webhook can match the payment to it (and credit the student). */
+import Layout from '../../../layouts/Layout.astro';
+import Header from '../../../components/Header.astro';
+import '../../../styles/tickets.css';
+import { icon } from '../../../lib/icons';
+import { getTicketEventBySlug, onlineStatus, studentByCode, createOrder, money, shortName } from '../../../lib/tickets';
+import { fmtShort, fmtDow } from '../../../lib/format';
+
+const e = await getTicketEventBySlug(Astro.params.slug!);
+if (!e || !e.tix_on) return Astro.rewrite('/404');
+const status = await onlineStatus(e);
+const q = Astro.url.searchParams;
+let qty = Math.max(1, Math.min(20, Number(q.get('qty')) || 1));
+let sellerCode = (q.get('seller') ?? '').replace(/\D/g, '');
+let name = '', email = '', phone = '', error = '';
+
+if (Astro.request.method === 'POST') {
+  const fd = await Astro.request.formData();
+  name = String(fd.get('name') ?? ''); email = String(fd.get('email') ?? ''); phone = String(fd.get('phone') ?? '');
+  qty = Math.max(1, Math.min(20, Number(fd.get('qty')) || 1)); sellerCode = String(fd.get('seller') ?? '').replace(/\D/g, '');
+  try {
+    const o = await createOrder(e.id, { name, email, phone, qty, seller: sellerCode });
+    Astro.cookies.set('wb_order', o.token, { path: '/', httpOnly: true, sameSite: 'lax', secure: Astro.url.protocol === 'https:', maxAge: 60 * 60 * 24 * 60 });
+    return Astro.redirect(`/tickets/${o.token}?go=1`, 303);
+  } catch (x) { error = (x as Error).message; }
+}
+const student = sellerCode ? await studentByCode(sellerCode) : null;
+if (status.left !== null) qty = Math.min(qty, Math.max(1, status.left));
+const total = qty * e.tix_price;
+const day = `${fmtDow(e.date)}, ${fmtShort(e.date).replace(/, \d{4}$/, '')}`;
+---
+<Layout title={`Tickets · ${e.title}`} description={`Buy tickets for ${e.title}.`}>
+  <section class="block b-orange" style="border-bottom:3px solid var(--ink)"><Header active="events" /></section>
+  <div class="tx tx-narrow">
+    <a class="tx-crumb" href={`/events/${e.slug}${student ? `?seller=${student.code}` : ''}`}>← Back to {e.title}</a>
+    <h1 class="tx-display" style="font-size:52px;margin-top:12px">Your tickets</h1>
+    {!status.open ? (
+      <p class="tx-err" style="margin-top:16px">{status.soldOut ? 'Sorry, this event is sold out.' : 'Online ticket sales are closed for this event.'}</p>
+    ) : (
+    <form method="post" class="tx-stack" style="margin-top:16px">
+      <div class="tx-card" style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+        <span><strong style="display:block">{qty} × {e.tix_name || `${e.title} ticket`}</strong><span style="font-size:13px;color:#5a4b3c">{day}{student ? ` · Counts for ${shortName(student.name)}` : ''}</span></span>
+        <span class="tx-display" style="font-size:30px">{money(total)}</span>
+      </div>
+      <input type="hidden" name="qty" value={qty}><input type="hidden" name="seller" value={student?.code ?? ''}>
+      {error && <p class="tx-err" role="alert">{error}</p>}
+      <div class="tx-stack" style="margin-top:6px">
+        <label class="tx-field">Your name<input name="name" required autocomplete="name" value={name}></label>
+        <label class="tx-field">Email<input name="email" type="email" required autocomplete="email" value={email}><span class="hint">Your tickets are sent here</span></label>
+        <label class="tx-field">Phone (optional)<input name="phone" type="tel" autocomplete="tel" value={phone}><span class="hint">Only for the door list, in case the internet is down</span></label>
+      </div>
+      <div style="margin-top:8px"><button class="tx-btn ink lg full" type="submit"><Fragment set:html={icon('lock', 18, '#fbefc4')} />Pay {money(total)} with card</button></div>
+      <div class="tx-row" style="margin-top:-4px"><button class="tx-btn white" type="submit">Apple Pay</button><button class="tx-btn white" type="submit">G Pay</button></div>
+      <div class="tx-fine" style="margin-top:0">The card form opens on GiveButter’s secure page and comes back here. The band never sees card numbers. Use the same email there and choose {qty} {qty === 1 ? 'ticket' : 'tickets'}.</div>
+    </form>
+    )}
+  </div>
+</Layout>

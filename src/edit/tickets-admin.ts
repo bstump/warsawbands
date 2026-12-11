@@ -1,0 +1,228 @@
+/* The event page's Tickets section for editors: settings, tabs, Make ticket blocks, block Sales, ⋯ menu, Resend. */
+import { api, esc } from './api';
+
+const root = document.querySelector<HTMLElement>('[data-tix]');
+if (root) init(root);
+
+type St = { id: number; name: string; code: string; info: string };
+const no4 = (n: number) => String(n).padStart(4, '0');
+const spaced = (c: string) => `${c.slice(0, 3)} ${c.slice(3)}`;
+const toast = (msg: string, bad = false) => {
+  const t = document.querySelector<HTMLElement>('.etoast');
+  if (!t) { if (bad) alert(msg); return; }
+  t.textContent = msg; t.hidden = false; t.classList.toggle('bad', bad);
+  clearTimeout((t as any)._h); (t as any)._h = setTimeout(() => (t.hidden = true), 3200);
+};
+
+function init(root: HTMLElement) {
+  const eventId = Number(root.dataset.tix);
+  const students: St[] = JSON.parse(root.dataset.students || '[]');
+  const reload = () => { location.hash = 'tickets'; location.reload(); };
+  const save = async (patch: Record<string, unknown>, again = false) => {
+    try { await api('tix-settings', { event: eventId, ...patch }); toast('Saved'); if (again) reload(); return true; }
+    catch (e) { toast((e as Error).message, true); return false; }
+  };
+
+  /* settings */
+  root.querySelectorAll<HTMLButtonElement>('.tx-toggle[data-set]').forEach((b) => b.addEventListener('click', async () => {
+    const on = b.getAttribute('aria-checked') !== 'true';
+    b.setAttribute('aria-checked', String(on));
+    if (!(await save({ [b.dataset.set!]: on }, b.dataset.set === 'tix_on'))) b.setAttribute('aria-checked', String(!on));
+  }));
+  root.querySelectorAll<HTMLInputElement>('input[data-set]').forEach((el) => el.addEventListener('change', async () => {
+    const k = el.dataset.set!;
+    let v: unknown = el.value.trim();
+    if (k === 'tix_price') {
+      const n = Number(String(v).replace(/[$,\s]/g, ''));
+      if (!Number.isFinite(n) || n < 0) { toast('Use a price like 12.00.', true); return; }
+      v = Math.round(n * 100); el.value = `$${n.toFixed(2)}`;
+    }
+    if (k === 'tix_limit') v = String(v).replace(/\D/g, '') || null;
+    await save({ [k]: v }, k === 'tix_price' || k === 'tix_limit');
+  }));
+
+  /* tabs + search */
+  const tabs = [...root.querySelectorAll<HTMLButtonElement>('[data-tab]')];
+  tabs.forEach((t) => t.addEventListener('click', () => {
+    tabs.forEach((x) => x.setAttribute('aria-selected', String(x === t)));
+    root.querySelectorAll<HTMLElement>('[data-panel]').forEach((p) => (p.hidden = p.dataset.panel !== t.dataset.tab));
+  }));
+  root.querySelector<HTMLInputElement>('[data-search]')?.addEventListener('input', (e) => {
+    const q = (e.target as HTMLInputElement).value.trim().toLowerCase().replace(/^#/, '');
+    root.querySelectorAll<HTMLElement>('tr[data-q]').forEach((tr) => (tr.hidden = !!q && !tr.dataset.q!.includes(q)));
+    if (q) { const all = tabs.find((t) => t.dataset.tab === 'all'); const cur = tabs.find((t) => t.getAttribute('aria-selected') === 'true'); if (cur?.dataset.tab === 'blocks' && !root.querySelector('[data-panel=blocks] tr[data-q]:not([hidden])')) all?.click(); }
+  });
+
+  /* resend */
+  root.querySelectorAll<HTMLButtonElement>('[data-resend]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    try { await api('tix-resend', { order: Number(b.dataset.resend) }); toast('Tickets emailed again'); } catch (e) { toast((e as Error).message, true); }
+    b.disabled = false;
+  }));
+
+  /* ⋯ menu */
+  let menu: HTMLElement | null = null;
+  const closeMenu = () => { menu?.remove(); menu = null; };
+  document.addEventListener('click', (e) => { if (menu && !menu.contains(e.target as Node)) closeMenu(); });
+  root.querySelectorAll<HTMLButtonElement>('[data-menu]').forEach((b) => b.addEventListener('click', (ev) => {
+    ev.stopPropagation(); closeMenu();
+    const id = Number(b.dataset.menu), letter = b.dataset.letter;
+    menu = document.createElement('div'); menu.className = 'tx-menu'; menu.setAttribute('role', 'menu');
+    menu.innerHTML = `<button type="button" role="menuitem" data-m="reassign">Reassign to another student</button><button type="button" role="menuitem" data-m="takeback">Take back unsold tickets</button><button type="button" role="menuitem" class="danger" data-m="void">Void block ${esc(letter)}</button>`;
+    const r = b.getBoundingClientRect();
+    menu.style.top = `${r.bottom + window.scrollY + 6}px`; menu.style.left = `${Math.max(8, r.right + window.scrollX - 240)}px`;
+    document.body.append(menu);
+    menu.addEventListener('click', async (e) => {
+      const m = (e.target as HTMLElement).closest<HTMLElement>('[data-m]')?.dataset.m; if (!m) return; closeMenu();
+      try {
+        if (m === 'reassign') return reassign(id, letter!);
+        if (m === 'takeback') {
+          if (!confirm(`Take back block ${letter}’s unsold tickets? They won’t work at the door any more.`)) return;
+          const r = await api<{ n: number }>('tix-block-takeback', { block: id }); toast(`${r.n} unsold tickets taken back`); reload();
+        }
+        if (m === 'void') {
+          if (!confirm(`Void every ticket in block ${letter}? None of them will work at the door. This can’t be undone.`)) return;
+          await api('tix-block-void', { block: id }); reload();
+        }
+      } catch (x) { toast((x as Error).message, true); }
+    });
+    menu.querySelector('button')?.focus();
+  }));
+
+  /* dialogs */
+  function dialog(html: string, wide = false) {
+    const d = document.createElement('dialog');
+    d.className = `tx tx-dlg${wide ? ' wide' : ''}`;
+    d.innerHTML = html;
+    document.body.append(d);
+    d.addEventListener('close', () => d.remove());
+    d.querySelectorAll('[data-close]').forEach((x) => x.addEventListener('click', () => d.close()));
+    d.showModal();
+    return d;
+  }
+  function picker(container: HTMLElement, multi: boolean, onChange: () => void) {
+    const chosen: St[] = [];
+    const input = container.querySelector<HTMLInputElement>('input')!;
+    const sug = document.createElement('div'); sug.className = 'tx-suggest'; sug.hidden = true; container.append(sug);
+    const draw = () => {
+      container.querySelectorAll('.tx-chip').forEach((c) => c.remove());
+      chosen.forEach((s, i) => {
+        const c = document.createElement('span'); c.className = 'tx-chip';
+        c.innerHTML = `${esc(s.name)} <small>${spaced(s.code)}</small><button type="button" aria-label="Remove ${esc(s.name)}">×</button>`;
+        c.querySelector('button')!.addEventListener('click', () => { chosen.splice(i, 1); draw(); onChange(); });
+        input.before(c);
+      });
+      input.placeholder = chosen.length && !multi ? '' : 'Type a name or seller code…';
+      input.style.display = !multi && chosen.length ? 'none' : '';
+      onChange();
+    };
+    const show = () => {
+      const q = input.value.trim().toLowerCase().replace(/\s/g, '');
+      const list = students.filter((s) => !chosen.includes(s) && (!q || s.name.toLowerCase().replace(/\s/g, '').includes(q) || s.code.includes(q))).slice(0, 8);
+      sug.innerHTML = list.length ? list.map((s) => `<button type="button" data-id="${s.id}"><span>${esc(s.name)}</span><small>${spaced(s.code)}</small></button>`).join('')
+        : `<p style="margin:8px 12px;font-size:14px">${students.length ? 'No match.' : 'No students yet. Add them under Manage → Students.'}</p>`;
+      sug.hidden = false;
+    };
+    input.addEventListener('focus', show); input.addEventListener('input', show);
+    input.addEventListener('blur', () => setTimeout(() => (sug.hidden = true), 150));
+    sug.addEventListener('mousedown', (e) => e.preventDefault());
+    sug.addEventListener('click', (e) => {
+      const id = Number((e.target as HTMLElement).closest<HTMLElement>('[data-id]')?.dataset.id); if (!id) return;
+      chosen.push(students.find((s) => s.id === id)!); input.value = ''; draw(); sug.hidden = true; if (multi) input.focus();
+    });
+    draw();
+    return chosen;
+  }
+
+  root.querySelector('[data-make]')?.addEventListener('click', () => {
+    const next = Number(root.dataset.next || 1);
+    const d = dialog(`
+      <div class="tx-dlg-head"><span class="tx-display">Make ticket blocks</span><button type="button" class="tx-x" data-close aria-label="Close">×</button></div>
+      <p class="tx-sub">${esc(root.dataset.title)} · ${esc(new Date(root.dataset.date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }))} · $${(Number(root.dataset.price) / 100).toFixed(Number(root.dataset.price) % 100 ? 2 : 0)} a ticket</p>
+      <div style="margin-top:22px;font-size:13px;font-weight:800" id="tx-st-l">Students</div>
+      <div class="tx-chips" data-students><input aria-labelledby="tx-st-l" autocomplete="off"></div>
+      <div style="font-size:12px;color:#5a4b3c;margin-top:6px">Each student gets their own block. A student can have more than one block per event.</div>
+      <div style="display:flex;gap:14px;margin-top:20px;flex-wrap:wrap">
+        <label class="tx-field" style="width:200px">Tickets per student<input name="per" inputmode="numeric" value="25"></label>
+        <label class="tx-field" style="width:200px">Numbers start at<input name="start" inputmode="numeric" value="#${no4(next)}"><span class="hint">Next free number</span></label>
+      </div>
+      <div class="tx-preview" data-preview></div>
+      <label class="tx-check"><input type="checkbox" name="print" checked>Open the print sheet when done</label>
+      <div class="tx-dlg-acts"><button type="button" class="tx-btn ghost" data-close>Cancel</button><button type="button" class="tx-btn orange" data-go>Make blocks</button></div>`);
+    let chosen: St[] = [];
+    const per = d.querySelector<HTMLInputElement>('[name=per]')!, start = d.querySelector<HTMLInputElement>('[name=start]')!;
+    const prev = d.querySelector<HTMLElement>('[data-preview]')!, go = d.querySelector<HTMLButtonElement>('[data-go]')!;
+    const blocksN = root.querySelectorAll('[data-panel=blocks] tbody tr').length;
+    const letter = (i: number) => { let s = ''; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+    const update = () => {
+      const n = Number(per.value.replace(/\D/g, '')) || 0, s0 = Number(start.value.replace(/\D/g, '')) || next;
+      const count = chosen.length;
+      go.textContent = count ? `Make ${count} ${count === 1 ? 'block' : 'blocks'}` : 'Make blocks';
+      go.disabled = !count || !n;
+      if (!count || !n) { prev.innerHTML = '<strong style="font-size:16px">Pick students to see the blocks</strong>'; return; }
+      const prior = (id: number) => root.querySelectorAll(`[data-panel=blocks] tbody tr`).length && [...root.querySelectorAll<HTMLElement>('[data-panel=blocks] tbody tr')].filter((tr) => tr.dataset.q?.includes(students.find((s) => s.id === id)!.code)).length;
+      const ord = (k: number) => `${k}${k % 10 === 1 && k !== 11 ? 'st' : k % 10 === 2 && k !== 12 ? 'nd' : k % 10 === 3 && k !== 13 ? 'rd' : 'th'}`;
+      const items = chosen.map((s, i) => { const p = prior(s.id); return `<li>Block ${letter(blocksN + i)} · ${esc(s.name)} · #${no4(s0 + i * n)}–${no4(s0 + (i + 1) * n - 1)}${p ? ` (${ord(p + 1)} block)` : ''}</li>`; }).join('');
+      const limit = (root.querySelector<HTMLInputElement>('[data-set=tix_limit]')?.value || '').replace(/\D/g, '');
+      const issued = Number(tabs.find((t) => t.dataset.tab === 'all')?.textContent?.replace(/\D/g, '') || 0);
+      const left = limit ? Number(limit) - issued - count * n : null;
+      prev.innerHTML = `<strong style="font-size:16px">Makes ${count} ${count === 1 ? 'block' : 'blocks'} · ${count * n} tickets</strong><ul>${items}</ul>`
+        + (left === null ? '' : `<div style="font-size:13px;color:${left < 0 ? '#9b1c1c' : '#5a4b3c'};margin-top:8px;${left < 0 ? 'font-weight:700' : ''}">${left < 0 ? `That’s ${-left} more than the ${limit} tickets set for this event.` : `Leaves ${left} of the ${limit} tickets for online sales and more blocks.`}</div>`);
+    };
+    chosen = picker(d.querySelector<HTMLElement>('[data-students]')!, true, () => update());
+    per.addEventListener('input', update); start.addEventListener('input', update);
+    update();
+    go.addEventListener('click', async () => {
+      go.disabled = true;
+      try {
+        const r = await api<{ blocks: number[] }>('tix-blocks', { event: eventId, students: chosen.map((s) => s.id), per: Number(per.value.replace(/\D/g, '')), start: Number(start.value.replace(/\D/g, '')) || undefined });
+        if (d.querySelector<HTMLInputElement>('[name=print]')!.checked) window.open(`/events/${root.dataset.slug}/tickets/print?block=${r.blocks.join(',')}`, '_blank');
+        d.close(); reload();
+      } catch (e) { toast((e as Error).message, true); go.disabled = false; }
+    });
+  });
+
+  function reassign(blockId: number, letter: string) {
+    const d = dialog(`
+      <div class="tx-dlg-head"><span class="tx-display">Reassign block ${esc(letter)}</span><button type="button" class="tx-x" data-close aria-label="Close">×</button></div>
+      <p class="tx-sub">The tickets and any sales recorded so far move to the new student.</p>
+      <div style="margin-top:22px;font-size:13px;font-weight:800" id="tx-ra-l">Student</div>
+      <div class="tx-chips" data-students><input aria-labelledby="tx-ra-l" autocomplete="off"></div>
+      <div class="tx-dlg-acts"><button type="button" class="tx-btn ghost" data-close>Cancel</button><button type="button" class="tx-btn orange" data-go disabled>Reassign</button></div>`);
+    const go = d.querySelector<HTMLButtonElement>('[data-go]')!;
+    let chosen: St[] = [];
+    chosen = picker(d.querySelector<HTMLElement>('[data-students]')!, false, () => (go.disabled = !chosen.length));
+    go.addEventListener('click', async () => {
+      try { await api('tix-block-reassign', { block: blockId, student: chosen[0].id }); d.close(); reload(); } catch (e) { toast((e as Error).message, true); }
+    });
+  }
+
+  root.querySelectorAll<HTMLButtonElement>('[data-sales]').forEach((b) => b.addEventListener('click', async () => {
+    let data: { block: { letter: string; student: string | null; first_no: number; last_no: number }; tickets: { id: number; no: number; buyer_name: string; buyer_contact: string; paid_by: string | null; sold_at: string | null; void: number; checked_in_at: string | null }[] };
+    try { data = await api('tix-block', { block: Number(b.dataset.sales) }); } catch (e) { toast((e as Error).message, true); return; }
+    const rows = data.tickets.map((t) => `<tr data-id="${t.id}" ${t.void ? 'style="opacity:.5"' : ''}>
+      <td class="num">${no4(t.no)}</td>
+      <td style="text-align:center"><input type="checkbox" data-sold aria-label="Ticket ${no4(t.no)} sold" ${t.sold_at ? 'checked' : ''} ${t.void || t.checked_in_at ? 'disabled' : ''} style="width:20px;height:20px;accent-color:#111"></td>
+      <td><input data-name value="${esc(t.buyer_name)}" placeholder="Buyer’s name" aria-label="Ticket ${no4(t.no)} buyer" ${t.void ? 'disabled' : ''}></td>
+      <td><input data-contact value="${esc(t.buyer_contact)}" placeholder="Phone or email" aria-label="Ticket ${no4(t.no)} phone or email" ${t.void ? 'disabled' : ''}></td>
+      <td><select data-paid aria-label="Ticket ${no4(t.no)} paid by" ${t.void ? 'disabled' : ''}><option value="cash">Cash</option><option value="check" ${t.paid_by === 'check' ? 'selected' : ''}>Check</option></select></td>
+      <td style="font-size:13px">${t.void ? 'Void' : t.checked_in_at ? 'Checked in' : ''}</td></tr>`).join('');
+    const d = dialog(`
+      <div class="tx-dlg-head"><span class="tx-display">Block ${esc(data.block.letter)} sales</span><button type="button" class="tx-x" data-close aria-label="Close">×</button></div>
+      <p class="tx-sub">${esc(data.block.student ?? 'No student')} · #${no4(data.block.first_no)}–${no4(data.block.last_no)}. Tick each ticket that’s sold and add who bought it. Tickets bought together can share a name.</p>
+      <div style="margin-top:18px;max-height:min(56vh,560px);overflow:auto;border-radius:14px"><table class="tx-table"><thead><tr><th>No.</th><th>Sold</th><th>Buyer</th><th>Phone / email</th><th>Paid</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="tx-dlg-acts"><button type="button" class="tx-btn ghost" data-close>Cancel</button><button type="button" class="tx-btn orange" data-go>Save sales</button></div>`, true);
+    d.querySelectorAll<HTMLInputElement>('[data-name]').forEach((inp) => inp.addEventListener('input', () => {
+      const cb = inp.closest('tr')!.querySelector<HTMLInputElement>('[data-sold]')!; if (inp.value.trim() && !cb.disabled) cb.checked = true;
+    }));
+    d.querySelector('[data-go]')!.addEventListener('click', async () => {
+      const rows = [...d.querySelectorAll<HTMLElement>('tbody tr')].filter((tr) => !tr.querySelector<HTMLInputElement>('[data-name]')!.disabled).map((tr) => ({
+        id: Number(tr.dataset.id), sold: tr.querySelector<HTMLInputElement>('[data-sold]')!.checked,
+        name: tr.querySelector<HTMLInputElement>('[data-name]')!.value, contact: tr.querySelector<HTMLInputElement>('[data-contact]')!.value, paid_by: tr.querySelector<HTMLSelectElement>('[data-paid]')!.value,
+      }));
+      try { await api('tix-block-sales', { block: Number(b.dataset.sales), rows }); d.close(); reload(); } catch (e) { toast((e as Error).message, true); }
+    });
+  }));
+
+  if (location.hash === '#tickets') root.scrollIntoView();
+}

@@ -81,6 +81,23 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   2. First deploy: `npm run deploy` (also applies D1 migrations remotely).
 - Possible follow-ups: make hide/delete/reorder wait for Publish; a real map embed key if Google's keyless embed is ever blocked.
 
+## Ticket sales (branch `tickets`, a proposal; not on main)
+
+- Mockups: canvas page "Tickets" (Bobbie approved them; follow them exactly, the door scanner may differ).
+- Turned on per event in the editors' **Tickets** section on the event page (`src/components/TicketsAdmin.astro`,
+  `src/edit/tickets-admin.ts`); settings save live. Data: migration `0006_tickets.sql`, logic in `src/lib/tickets.ts`.
+- **Paper tickets:** editors make numbered blocks for students (Manage → Students holds the sellers and their 6-digit codes;
+  code cards at `/admin/student-cards`). Print sheets `/events/<slug>/tickets/print?block=`, 10 per Letter page, each ticket
+  with its own 8-character code + QR and the time it was issued. Students record buyers at `/sell` (code sign-in, cookie).
+- **Online:** Buy box → our checkout (`/events/<slug>/checkout`) saves a pending order → pay on **GiveButter** (campaign link set
+  per event). GiveButter's webhook (`/api/givebutter`, secret `GIVEBUTTER_WEBHOOK_SECRET`) matches the payment to the order by
+  email/qty, issues tickets and emails the link to `/tickets/<token>`. Refunds are done in GiveButter; its refund webhook voids them.
+  A student's share link `/events/<slug>?seller=<code>` credits the sale to them.
+- **Door:** `/events/<slug>/scan` (editors) reads QR codes with the camera (jsQR). The ticket list is saved on the phone, so it keeps
+  working offline; check-ins queue and sync later. The bar shows when the list was last updated. Printable door list and CSV too.
+- **Proposal Worker:** wrangler env `tickets` → `warsawbands-tickets` on workers.dev with its own D1 copy (`warsawbands-tickets`), no
+  domains, no cron. Deploy with `npm run deploy:tickets` (the env is chosen at build time via `CLOUDFLARE_ENV`).
+
 ## Working with Bobbie
 
 - Work on `main` (Bobbie doesn't want a separate branch). Bobbie commits/pushes from VS Code.

@@ -13,6 +13,7 @@
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "deploy": "wrangler deploy && wrangler d1 migrations apply DB --remote",
+    "deploy:tickets": "CLOUDFLARE_ENV=tickets astro build && wrangler deploy && wrangler d1 migrations apply DB --remote",
     "types": "wrangler types",
     "astro": "astro"
   },
@@ -27,6 +28,8 @@
     "@tiptap/pm": "3.32.0",
     "@tiptap/starter-kit": "3.32.0",
     "astro": "^7.4.10",
+    "jsqr": "^1.4.0",
+    "qrcode-generator": "^1.4.4",
     "wrangler": "^4.160.0"
   },
   "private": true
