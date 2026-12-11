@@ -53,6 +53,15 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
 - **Roles:** `admin` (manage users + settings) and `editor` (content only). Invites are emailed links (`/admin/invite?token=…`, 7 days);
   inviting an existing user works as a password reset. First account via `/admin/setup` + `ADMIN_SETUP_KEY`.
 
+## Security (pen test, Dec 11, 2026)
+
+- Every URL an editor types is checked on save (`cleanValue` in `drafts.ts`, using `src/lib/safe-url.ts`) and again when
+  rendered; Publish re-cleans each draft. Section data keeps only known keys and its body goes through `sanitizeHtml`.
+- `sanitize.ts` drops raw-text tags (xmp, plaintext, noembed, …) with their content and decodes entities before checking links.
+- Rate limits: Workers rate-limit bindings `RL_GUESS` / `RL_FORM` (`src/lib/ratelimit.ts`) on login and the contact form.
+  They're approximate (bursts get through), so don't rely on them for short codes.
+- Security headers are set in `src/middleware.ts` (no framing, nosniff, Referrer-Policy, HSTS).
+
 ## Content decisions Bobbie made
 
 - **No email addresses on the public site** (spam). That includes the contact page and the Volunteers page.
@@ -95,6 +104,10 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   a smaller gift gets as many tickets as it covers), issues tickets and emails the link to `/tickets/<token>`. Refunds are done in GiveButter; its refund webhook voids the tickets (a partial refund voids only what it no longer
   covers, unused tickets first; each refund counts once, migration `0007_ticket_refunds.sql`).
   A student's share link `/events/<slug>?seller=<code>` credits the sale to them.
+- **Security:** seller codes (6 digits) are guarded by an exact D1 count of wrong tries (`guard_fails`, migration 0008:
+  15 per visitor, 150 site-wide per 15 min) via `guardedStudentByCode`. The `/sell` cookie is a signed student id
+  (key in setting `seller_key`), not the code. `/sell` never sends ticket codes to the page (camera lookups ask the server).
+  Webhook tickets are capped by the money paid; `fulfillOrder` flips pending → paid atomically.
 - **Door:** `/events/<slug>/scan` (editors) reads QR codes with the camera (jsQR). The ticket list is saved on the phone, so it keeps
   working offline; check-ins queue and sync later. The bar shows when the list was last updated. Printable door list and CSV too.
 - **Proposal Worker:** wrangler env `tickets` → `warsawbands-tickets` on workers.dev with its own D1 copy (`warsawbands-tickets`), no
