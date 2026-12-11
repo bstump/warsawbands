@@ -99,7 +99,7 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
           <td style="font-weight:700">{o.qty} · <span style="font-weight:500">#{ranges(o.nums)}</span></td>
           <td>{o.seller ?? '—'}</td>
           <td style="font-size:14px">{stamp(o.paid_at ?? o.created_at, false)}</td>
-          <td style="font-weight:800">{o.status === 'refunded' ? <span class="tx-pill cream">Refunded</span> : <>{money(o.amount)} <span class="tx-pill green">Card</span></>}</td>
+          <td style="font-weight:800">{o.status === 'refunded' ? <span class="tx-pill cream">Refunded</span> : <>{money(o.amount)} <span class="tx-pill green">Card</span>{o.refunded > 0 && <small>{money(o.refunded)} refunded</small>}</>}</td>
           <td class="acts">{o.status === 'refunded' ? null : <><button type="button" class="tx-btn white xs" data-resend={o.id}>Resend</button> <a class="tx-btn white xs" href={gbTxUrl(o.gb_tid)} target="_blank" rel="noopener">Refund</a></>}</td>
         </tr>))}</tbody>
     </table></div> : <div class="tx-empty">No online orders yet.{!e.gb_url && ' Add the GiveButter campaign link above to start selling online.'}</div>}
@@ -114,7 +114,7 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
           <td style="font-weight:700">{o.qty} · <span style="font-weight:500">#{ranges(o.nums)}</span></td>
           <td>{o.seller ?? '—'}</td>
           <td style="font-size:14px">{stamp(o.paid_at ?? o.created_at, false)}</td>
-          <td style="font-weight:800">{o.status === 'refunded' ? <span class="tx-pill cream">Refunded</span> : <>{money(o.amount)} <span class="tx-pill green">Card</span></>}</td>
+          <td style="font-weight:800">{o.status === 'refunded' ? <span class="tx-pill cream">Refunded</span> : <>{money(o.amount)} <span class="tx-pill green">Card</span>{o.refunded > 0 && <small>{money(o.refunded)} refunded</small>}</>}</td>
           <td class="acts">{o.status === 'refunded' ? null : <><button type="button" class="tx-btn white xs" data-resend={o.id}>Resend</button> <a class="tx-btn white xs" href={gbTxUrl(o.gb_tid)} target="_blank" rel="noopener">Refund</a></>}</td>
         </tr>))}</tbody>
     </table></div> : <div class="tx-empty">No online orders yet.</div>}

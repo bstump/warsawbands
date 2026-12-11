@@ -24,7 +24,7 @@ export interface Ticket {
 }
 export interface Order {
   id: number; event_id: number; token: string; name: string; email: string; phone: string; qty: number; amount: number;
-  seller_id: number | null; status: 'pending' | 'paid' | 'refunded'; gb_tid: string | null; created_at: string; paid_at: string | null;
+  seller_id: number | null; status: 'pending' | 'paid' | 'refunded'; gb_tid: string | null; created_at: string; paid_at: string | null; refunded: number;
 }
 
 /* ---------- formatting ---------- */
@@ -318,14 +318,40 @@ export async function fulfillOrder(orderId: number, gbTid: string | null) {
   if (have < o.qty) await insertTickets(o.event_id, await nextNo(o.event_id), o.qty - have, { order_id: o.id, seller_id: o.seller_id, buyer_name: o.name, buyer_contact: o.phone || o.email, paid_by: 'card', sold_at: t });
   return { ...o, status: 'paid' as const, paid_at: t };
 }
-export async function refundOrder(gbTid: string) {
-  const o = await DB().prepare('SELECT * FROM ticket_orders WHERE gb_tid = ?').bind(gbTid).first<Order>();
-  if (!o) return null;
+/** Remember GiveButter ids that point at an order (the payment and its sub-transactions), for refunds. */
+export async function linkGbIds(orderId: number, ids: string[]) {
+  const list = [...new Set(ids.map(String).filter(Boolean))];
+  if (list.length) await DB().batch(list.map((id) => DB().prepare('INSERT OR IGNORE INTO ticket_gb_ids (gb_id, order_id) VALUES (?, ?)').bind(id, orderId)));
+}
+/**
+ * A GiveButter refund. Recorded once per refund id. A full refund (or one with no amount) voids every ticket on the order;
+ * a partial one voids only the tickets the money no longer covers, unused tickets first, highest numbers first.
+ */
+export async function refundOrder(gbIds: string[], refundId: string, cents: number | null) {
+  const ids = [...new Set(gbIds.map(String).filter(Boolean))];
+  if (!ids.length) return { status: 'no transaction id' as const };
+  const q = ids.map(() => '?').join(',');
+  const o = await DB().prepare(`SELECT * FROM ticket_orders WHERE gb_tid IN (${q}) OR id IN (SELECT order_id FROM ticket_gb_ids WHERE gb_id IN (${q})) LIMIT 1`)
+    .bind(...ids, ...ids).first<Order>();
+  if (!o) return { status: 'no order' as const };
+  const e = await getTicketEvent(o.event_id);
+  const rid = refundId || `full:${ids[0]}`;
+  const amt = cents && cents > 0 ? cents : Math.max(0, o.amount - o.refunded) || o.amount;
+  const ins = await DB().prepare('INSERT OR IGNORE INTO ticket_refunds (gb_id, order_id, amount) VALUES (?, ?, ?)').bind(rid, o.id, amt).run();
+  if (!ins.meta.changes) return { status: 'already' as const };
+
+  const refunded = o.refunded + amt;
+  const live = (await DB().prepare('SELECT id FROM tickets WHERE order_id = ? AND void = 0 ORDER BY (checked_in_at IS NULL) DESC, no DESC').bind(o.id).all<{ id: number }>()).results;
+  const price = e?.tix_price || (o.qty ? Math.round(o.amount / o.qty) : 0);
+  const remaining = o.amount - refunded;
+  const keep = !cents || remaining <= 0 || !price ? 0 : Math.min(live.length, Math.floor(remaining / price));
+  const drop = live.slice(0, live.length - keep);
   await DB().batch([
-    DB().prepare("UPDATE ticket_orders SET status = 'refunded' WHERE id = ?").bind(o.id),
-    DB().prepare('UPDATE tickets SET void = 1 WHERE order_id = ?').bind(o.id),
+    DB().prepare('UPDATE ticket_orders SET refunded = ?, status = ? WHERE id = ?').bind(refunded, keep ? 'paid' : 'refunded', o.id),
+    DB().prepare('UPDATE ticket_refunds SET voided = ? WHERE gb_id = ?').bind(drop.length, rid),
+    ...drop.map((t) => DB().prepare('UPDATE tickets SET void = 1 WHERE id = ?').bind(t.id)),
   ]);
-  return o;
+  return { status: 'ok' as const, voided: drop.length, kept: keep };
 }
 
 /* ---------- the door ---------- */

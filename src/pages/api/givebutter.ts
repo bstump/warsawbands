@@ -8,11 +8,12 @@
  * buyer's newest pending order with the same email), mark it paid, issue the tickets and email them. If they gave less than
  * the order, they get as many tickets as the gift covers; more is a donation. A payment with ticket line items and no
  * order (someone bought straight on GiveButter) still gets tickets.
- * refund.created → the order's tickets stop working.
+ * refund.created → the order's tickets stop working: all of them for a full refund, or as many as a partial refund
+ *   no longer covers (unused tickets first). Each refund counts once, even if GiveButter sends it again.
  */
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
-import { fulfillOrder, refundOrder, studentByCode, nowSql } from '../../lib/tickets';
+import { fulfillOrder, refundOrder, linkGbIds, studentByCode, nowSql } from '../../lib/tickets';
 import { sendTicketEmail } from '../../lib/ticket-mail';
 
 const DB = () => env.DB;
@@ -27,7 +28,7 @@ function sameSecret(a: string, b: string) {
 interface LineItem { type?: string; subtype?: string; description?: string; quantity?: number; price?: number; total?: number }
 interface Tx {
   id: string | number; campaign_code?: string; campaign_id?: number; first_name?: string; last_name?: string; email?: string; phone?: string;
-  amount?: number; transactions?: { line_items?: LineItem[] }[]; line_items?: LineItem[];
+  amount?: number; transactions?: { id?: string | number; line_items?: LineItem[] }[]; line_items?: LineItem[];
   custom_fields?: { title?: string; value?: unknown }[]; utm_parameters?: unknown;
 }
 
@@ -66,9 +67,11 @@ export const POST: APIRoute = async ({ request, url }) => {
   if (!body?.event || !body.data) return new Response('Bad request', { status: 400 });
 
   if (body.event === 'refund.created') {
-    const tid = String(body.data.transaction_id ?? '');
-    if (tid) await refundOrder(tid);
-    return ok();
+    const d = body.data;
+    const ids = [d.transaction_id, d.transaction?.id, d.transaction?.transaction_id, d.parent_transaction_id].filter((x) => x != null).map(String);
+    const cents = d.amount != null && !isNaN(Number(d.amount)) ? Math.round(Number(d.amount) * 100) : null;
+    const r = await refundOrder(ids, String(d.id ?? ''), cents);
+    return ok(r.status === 'ok' ? `voided ${r.voided}, kept ${r.kept}` : r.status);
   }
   if (body.event !== 'transaction.succeeded') return ok('ignored');
 
@@ -113,6 +116,7 @@ export const POST: APIRoute = async ({ request, url }) => {
     orderId = Number(r.meta.last_row_id);
   }
   const o = await fulfillOrder(orderId, tid);
+  await linkGbIds(orderId, [tid, ...(tx.transactions ?? []).map((t) => String(t.id ?? ''))]);
   if (o?.token && email) await sendTicketEmail(o.token, url.origin);
   return ok();
 };
