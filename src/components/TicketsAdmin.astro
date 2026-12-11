@@ -2,12 +2,12 @@
 /* Editors only: the event's Tickets section (mockup "Event page · signed in · new Tickets section"). */
 import '../styles/tickets.css';
 import { icon } from '../lib/icons';
-import { ticketSummary, listBlocks, listOrders, listAllTickets, listStudents, money, money2, no4, ranges, stamp, showCode, shortName, type TicketEvent } from '../lib/tickets';
+import { ticketSummary, onlineNote, listBlocks, listOrders, listAllTickets, listStudents, money, money2, no4, ranges, stamp, showCode, shortName, type TicketEvent } from '../lib/tickets';
 
 interface Props { event: TicketEvent }
 const { event: e } = Astro.props;
-const [sum, blocks, orders, all, students] = await Promise.all([
-  ticketSummary(e.id), listBlocks(e.id), listOrders(e.id), listAllTickets(e.id), listStudents(),
+const [sum, blocks, orders, all, students, note] = await Promise.all([
+  ticketSummary(e.id), listBlocks(e.id), listOrders(e.id), listAllTickets(e.id), listStudents(), onlineNote(e),
 ]);
 const on = !!e.tix_on;
 const raised = sum.sold * e.tix_price;
@@ -32,13 +32,14 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
   <p class="tx-admin-intro">Visitors see a “Buy tickets” box on this page. Printed tickets come in blocks handed to students; every ticket has its own code and QR code, scanned at the door.</p>
 
   {on && <>
+  <p class={`tx-status${note.open ? ' open' : ''}`} role="status">{note.text}</p>
   <div class="tx-settings">
     <label class="tx-field" style="width:150px">Price per ticket<input data-set="tix_price" inputmode="decimal" value={`$${fmtPrice}`} aria-label="Price per ticket"></label>
     <label class="tx-field" style="width:150px">Tickets for this event<input data-set="tix_limit" inputmode="numeric" value={e.tix_limit ?? ''} placeholder="No limit"><span class="hint">Stop selling at this many</span></label>
     <div class="tx-field" style="width:220px">Sell online<span class="tx-switch" style="margin-top:6px;padding:12px 0;font-size:15px"><button type="button" class="tx-toggle" role="switch" aria-checked={e.tix_online ? 'true' : 'false'} data-set="tix_online" aria-label="Sell online"></button>Open on the event page</span></div>
     <label class="tx-field" style="width:220px">Online sales close<input type="datetime-local" data-set="tix_close" value={closeVal}></label>
     <div class="note">Card payments go through <strong>GiveButter</strong> to the Band Boosters account. Buyers can give a student’s seller code so the sale counts for them.</div>
-    <label class="tx-field" style="flex:1 1 340px">GiveButter campaign link<input data-set="gb_url" inputmode="url" value={e.gb_url ?? ''} placeholder="https://givebutter.com/…"><span class="hint">The event’s GiveButter donation page. Buyers give the ticket amount there (filled in for them); GiveButter tells the site.</span></label>
+    <label class="tx-field" style="flex:1 1 340px">GiveButter campaign link<input data-set="gb_url" inputmode="url" value={e.gb_url ?? ''} placeholder="https://givebutter.com/…"><span class="tx-field-err" data-err hidden></span><span class="hint">The event’s GiveButter donation page. Buyers give the ticket amount there (filled in for them); GiveButter tells the site.</span></label>
     <label class="tx-field" style="flex:1 1 220px">What buyers get<input data-set="tix_name" value={e.tix_name ?? ''} placeholder={`${e.title} ticket`}></label>
     <label class="tx-field" style="flex:1 1 220px">Small print<input data-set="tix_note" value={e.tix_note ?? ''} placeholder="e.g. kids under 5 free"></label>
   </div>

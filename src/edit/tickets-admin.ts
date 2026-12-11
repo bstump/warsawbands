@@ -27,7 +27,7 @@ function init(root: HTMLElement) {
   root.querySelectorAll<HTMLButtonElement>('.tx-toggle[data-set]').forEach((b) => b.addEventListener('click', async () => {
     const on = b.getAttribute('aria-checked') !== 'true';
     b.setAttribute('aria-checked', String(on));
-    if (!(await save({ [b.dataset.set!]: on }, b.dataset.set === 'tix_on'))) b.setAttribute('aria-checked', String(!on));
+    if (!(await save({ [b.dataset.set!]: on }, b.dataset.set === 'tix_on' || b.dataset.set === 'tix_online'))) b.setAttribute('aria-checked', String(!on));
   }));
   root.querySelectorAll<HTMLInputElement>('input[data-set]').forEach((el) => el.addEventListener('change', async () => {
     const k = el.dataset.set!;
@@ -38,7 +38,10 @@ function init(root: HTMLElement) {
       v = Math.round(n * 100); el.value = `$${n.toFixed(2)}`;
     }
     if (k === 'tix_limit') v = String(v).replace(/\D/g, '') || null;
-    await save({ [k]: v }, k === 'tix_price' || k === 'tix_limit');
+    const err = el.parentElement?.querySelector<HTMLElement>('[data-err]');
+    const done = await save({ [k]: v }, ['tix_price', 'tix_limit', 'gb_url', 'tix_close'].includes(k));
+    el.toggleAttribute('aria-invalid', !done);
+    if (err) { err.hidden = done; err.textContent = done ? '' : 'Not saved. Check the link and try again.'; }
   }));
 
   /* tabs + search */

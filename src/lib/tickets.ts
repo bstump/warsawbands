@@ -99,6 +99,28 @@ export async function getTicketEventBySlug(slug: string) {
   return DB().prepare('SELECT * FROM events WHERE slug = ?').bind(slug).first<TicketEvent>();
 }
 export interface TicketSettings { tix_on: boolean; tix_price: number; tix_limit: number | null; tix_online: boolean; tix_close: string | null; tix_name: string; tix_note: string; gb_url: string }
+/** "givebutter.com/fishfry27", "http://www.givebutter.com/fishfry27?x=1" → "https://givebutter.com/fishfry27". */
+export function cleanGbUrl(raw: string | null) {
+  const t = String(raw ?? '').trim();
+  if (!t) return null;
+  const bad = new Error('Paste the event’s GiveButter page link, like https://givebutter.com/fishfry27.');
+  let u: URL;
+  try { u = new URL(/^[a-z]+:\/\//i.test(t) ? t : `https://${t}`); } catch { throw bad; }
+  const host = u.hostname.toLowerCase().replace(/^www\./, '');
+  if (!(host === 'givebutter.com' || host.endsWith('.givebutter.com')) || u.pathname.replace(/\/+/g, '') === '') throw bad;
+  return `https://${host}${u.pathname.replace(/\/+$/, '')}`;
+}
+/** Why the public Buy box is or isn't showing (for the editors' Tickets section). */
+export async function onlineNote(e: TicketEvent) {
+  const st = await onlineStatus(e);
+  if (st.open) return { open: true, text: 'Online sales are open: visitors see the Buy tickets box on this page.' };
+  const why = !e.tix_online ? 'Sell online is off.'
+    : !e.gb_url ? 'Add the GiveButter campaign link below to open online sales.'
+    : !(e.tix_price > 0) ? 'Set a price to open online sales.'
+    : st.soldOut ? 'All tickets are taken, so online sales are closed.'
+    : st.closed ? 'The online sales close time has passed.' : 'Online sales are closed.';
+  return { open: false, text: `The Buy tickets box isn’t showing: ${why}` };
+}
 export async function saveTicketSettings(eventId: number, s: Partial<TicketSettings>) {
   const cur = await getTicketEvent(eventId);
   if (!cur) throw new Error('Event not found.');
@@ -113,8 +135,8 @@ export async function saveTicketSettings(eventId: number, s: Partial<TicketSetti
     gb_url: s.gb_url === undefined ? cur.gb_url : String(s.gb_url).trim() || null,
   };
   if (Number.isNaN(v.tix_price)) throw new Error('Use a price like 12.00.');
-  if (v.gb_url && !/^https:\/\/(www\.)?givebutter\.com\//i.test(v.gb_url)) throw new Error('Paste the GiveButter campaign link (https://givebutter.com/…).');
-  const gb_code = v.gb_url ? (v.gb_url.replace(/[?#].*$/, '').replace(/\/+$/, '').split('/').pop() || null) : null;
+  if (s.gb_url !== undefined) v.gb_url = cleanGbUrl(v.gb_url);
+  const gb_code = v.gb_url ? (new URL(v.gb_url).pathname.replace(/\/+$/, '').split('/').pop() || null) : null;
   if (v.tix_limit !== null) {
     const used = await issuedCount(eventId);
     if (v.tix_limit < used) throw new Error(`${used} tickets are already made, so the limit can’t be lower than that.`);

@@ -202,3 +202,7 @@
 .tx-camera video { flex: 1; min-height: 0; width: 100%; object-fit: cover; }
 .tx-camera-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 18px calc(16px + env(safe-area-inset-bottom)); background: var(--ink); color: var(--cream); font-weight: 700; }
 .tx-stats.two { flex-wrap: nowrap; } .tx-stats.two .tx-stat { flex: 1 1 0; }
+.tx-status { margin: -8px 0 16px; display: inline-block; font-weight: 800; font-size: 14px; background: #fde8e6; color: #7a1414; border: 2px solid #9b1c1c; border-radius: 999px; padding: 8px 16px; }
+.tx-status.open { background: #dcefd9; color: #1f5a31; border-color: #2e7d46; }
+.tx-field input[aria-invalid] { border-color: #9b1c1c; background: #fde8e6; }
+.tx-field-err { display: block; margin-top: 5px; font-size: 12px; font-weight: 800; color: #9b1c1c; }
