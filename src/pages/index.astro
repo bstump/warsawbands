@@ -1,4 +1,5 @@
 ---
+import { isSafeHref } from '../lib/safe-url';
 import Layout from '../layouts/Layout.astro';
 import Header from '../components/Header.astro';
 import { getPage, listPages, listEvents, listSponsors, getSetting, DEFAULT_HOME, DEFAULT_SITE } from '../lib/db';
@@ -114,7 +115,7 @@ const sponsors = tiers.flatMap((t) => t.sponsors);
           <a class="link-go" href="/sponsors">See all sponsors →</a>
         </div>
         <div class="sponsor-names">
-          {sponsors.map((s, i) => <>{i > 0 && <span class="sl" aria-hidden="true">/</span>}{s.url ? <a href={s.url} target="_blank" rel="noopener">{s.name}</a> : <span>{s.name}</span>}</>)}
+          {sponsors.map((s, i) => <>{i > 0 && <span class="sl" aria-hidden="true">/</span>}{s.url && isSafeHref(s.url) ? <a href={s.url} target="_blank" rel="noopener">{s.name}</a> : <span>{s.name}</span>}</>)}
         </div>
       </div>
     </section>

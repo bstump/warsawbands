@@ -30,6 +30,17 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
   }
 
   const res = await next();
+  try {
+    // No other site may show our pages in a frame (editors click Publish/Delete on the real pages), no plugins,
+    // no <base> tricks; browsers must stick to https and the declared file types.
+    const csp = "frame-ancestors 'none'; object-src 'none'; base-uri 'self'";
+    const own = res.headers.get('Content-Security-Policy'); // e.g. uploaded SVGs are sandboxed (media/[...key].ts)
+    res.headers.set('Content-Security-Policy', own ? `${own}; ${csp}` : csp);
+    res.headers.set('X-Frame-Options', 'DENY');
+    res.headers.set('X-Content-Type-Options', 'nosniff');
+    res.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+    if (ctx.url.protocol === 'https:') res.headers.set('Strict-Transport-Security', 'max-age=31536000');
+  } catch { /* some responses (e.g. Response.redirect) have read-only headers */ }
   if (ctx.locals.user || isAdmin || isApi) {
     res.headers.set('Cache-Control', 'private, no-store');
     res.headers.set('X-Robots-Tag', 'noindex');

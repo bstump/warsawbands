@@ -42,8 +42,12 @@ async function dataUrl(src: string, origin: string): Promise<string | null> {
       res = await fetch(src);
     }
     if (!res || !res.ok) return null;
-    const type = res.headers.get('content-type')?.split(';')[0] || 'image/webp';
+    // Only real picture types go into the page (the type is written into the HTML), and nothing over 8 MB.
+    const t = (res.headers.get('content-type')?.split(';')[0] ?? '').trim().toLowerCase();
+    const type = /^image\/(png|jpeg|webp|gif|avif)$/.test(t) ? t : 'image/webp';
+    if (Number(res.headers.get('content-length') || 0) > 8e6) return null;
     const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.length > 8e6) return null;
     let bin = '';
     for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
     return `data:${type};base64,${btoa(bin)}`;

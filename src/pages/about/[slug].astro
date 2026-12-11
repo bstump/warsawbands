@@ -1,4 +1,5 @@
 ---
+import { safeHref } from '../../lib/safe-url';
 import Layout from '../../layouts/Layout.astro';
 import Header from '../../components/Header.astro';
 import { getPage, listPages, listEvents, listSections, sectionData } from '../../lib/db';
@@ -118,7 +119,7 @@ const sectionLabel = { text: 'Text', gallery: 'Photo gallery', video: 'Video', b
             {s.type === 'button' && (
               <div class="cta-card">
                 <p style="margin:0 0 20px" data-sf={editing ? 'body' : undefined}>{s.d.body || (editing ? 'A short line about it.' : '')}</p>
-                <a class="btn btn-ink" style="align-self:flex-start" href={s.d.href || '/contact'} data-sf={editing ? 'label' : undefined}>{s.d.label || 'Get in touch'}</a>
+                <a class="btn btn-ink" style="align-self:flex-start" href={safeHref(s.d.href, '/contact')} data-sf={editing ? 'label' : undefined}>{s.d.label || 'Get in touch'}</a>
                 {editing && <label class="field" style="margin-top:14px">Button link<input value={s.d.href ?? ''} placeholder="/contact or https://…" data-sf-input="href" /></label>}
               </div>
             )}

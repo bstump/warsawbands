@@ -1,10 +1,17 @@
 ---
 import AuthLayout from '../../layouts/AuthLayout.astro';
 import { login, createSession, userCount } from '../../lib/auth';
+import { overLimit, clientIp } from '../../lib/ratelimit';
 
 if ((await userCount()) === 0) return Astro.redirect('/admin/setup');
 const rawNext = Astro.url.searchParams.get('next') || '/';
-const next = rawNext.startsWith('/') && !rawNext.startsWith('//') && !rawNext.startsWith('/admin') ? rawNext : '/';
+// Only back to a page on this site (browsers read /\evil.com or /<tab>/evil.com as another site, so parse it properly).
+const next = (() => {
+  try {
+    const u = new URL(rawNext, Astro.url);
+    return rawNext.startsWith('/') && u.origin === Astro.url.origin && !u.pathname.startsWith('/admin') ? u.pathname + u.search + u.hash : '/';
+  } catch { return '/'; }
+})();
 if (Astro.locals.user) return Astro.redirect(next);
 
 let error = '';
@@ -12,12 +19,14 @@ let email = '';
 if (Astro.request.method === 'POST') {
   const fd = await Astro.request.formData();
   email = String(fd.get('email') ?? '').trim();
-  const user = await login(email, String(fd.get('password') ?? ''));
+  // 10 tries a minute per visitor and per account, so passwords can't be guessed quickly.
+  const limited = (await overLimit('RL_GUESS', `login:${clientIp(Astro.request)}`)) || (await overLimit('RL_GUESS', `login:${email.toLowerCase()}`));
+  const user = limited ? null : await login(email, String(fd.get('password') ?? ''));
   if (user) {
     await createSession(user.id, Astro.cookies, Astro.url.protocol === 'https:');
     return Astro.redirect(next);
   }
-  error = 'That email and password don’t match. Try again.';
+  error = limited ? 'Too many tries. Wait a minute, then try again.' : 'That email and password don’t match. Try again.';
 }
 ---
 <AuthLayout title="Sign in">

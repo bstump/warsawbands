@@ -1,4 +1,5 @@
 ---
+import { isSafeHref } from '../lib/safe-url';
 import '../styles/global.css';
 import { getChrome } from '../lib/db';
 import EditBar from '../edit/EditBar.astro';
@@ -59,7 +60,7 @@ const tel = site.phone.replace(/[^0-9+]/g, '');
         <div>
           <img src="/images/logo-black.webp" alt={site.name} width="660" height="284" loading="lazy" />
           <p>{site.address && <span style="white-space:pre-line">{site.address}</span>}{site.phone && <><br /><a href={`tel:${tel}`}>{site.phone}</a></>}</p>
-          {site.facebook && <p style="margin-top:12px"><a href={site.facebook} target="_blank" rel="noopener">Facebook</a></p>}
+          {site.facebook && isSafeHref(site.facebook) && <p style="margin-top:12px"><a href={site.facebook} target="_blank" rel="noopener">Facebook</a></p>}
         </div>
         <nav class="foot-col" aria-label="Quick links"><h2>Quick links</h2>
           <a href="/">Home</a><a href="/events">Events</a><a href="/sponsors">Sponsors</a><a href="/volunteers">Volunteers</a><a href="/contact">Contact</a>

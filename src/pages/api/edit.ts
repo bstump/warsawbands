@@ -13,6 +13,7 @@ import { sendMail, mailReady } from '../../lib/mail';
 import { inviteEmail } from '../../lib/emails';
 import { KINDS, getCalendarSettings, saveCalendarSettings, normalizeFeedUrl, syncCalendar, type Kind } from '../../lib/calendar-sync';
 import { sanitizeHtml } from '../../lib/sanitize';
+import { webUrl } from '../../lib/safe-url';
 import { getContacts, saveContacts } from '../../lib/contacts';
 import * as T from '../../lib/tickets';
 import { sendTicketEmail } from '../../lib/ticket-mail';
@@ -370,7 +371,9 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         const cur = await getSetting('site', DEFAULT_SITE);
         const s = b.site ?? {};
         const pick = (k: keyof typeof cur) => (k in s ? String(s[k] ?? '').trim() : cur[k]);
-        await saveSetting('site', { ...cur, tagline: pick('tagline'), address: pick('address'), phone: pick('phone'), facebook: pick('facebook') });
+        let facebook: string;
+        try { facebook = webUrl(pick('facebook')) ?? ''; } catch { return fail('Use the Facebook page’s web address, like https://facebook.com/warsawbands.'); }
+        await saveSetting('site', { ...cur, tagline: pick('tagline'), address: pick('address'), phone: pick('phone'), facebook });
         return json({ ok: true });
       }
       case 'html': return json({ html: await sanitizeHtml(String(b.html ?? '')) });

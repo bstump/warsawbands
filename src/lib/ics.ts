@@ -10,7 +10,7 @@ const VTIMEZONE = [
   'END:VTIMEZONE',
 ];
 
-const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/[,;]/g, (c) => `\\${c}`);
+const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/\r\n?|\n/g, '\\n').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, '').replace(/[,;]/g, (c) => `\\${c}`);
 /** Lines longer than 75 octets must be folded. */
 const fold = (line: string) => {
   const out: string[] = []; let cur = '';
