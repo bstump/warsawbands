@@ -5,7 +5,7 @@ import Layout from '../../../layouts/Layout.astro';
 import Header from '../../../components/Header.astro';
 import '../../../styles/tickets.css';
 import { icon } from '../../../lib/icons';
-import { getTicketEventBySlug, onlineStatus, studentByCode, createOrder, money, shortName } from '../../../lib/tickets';
+import { getTicketEventBySlug, onlineStatus, guardedStudentByCode, createOrder, money, shortName } from '../../../lib/tickets';
 import { fmtShort, fmtDow } from '../../../lib/format';
 import { overLimit, clientIp } from '../../../lib/ratelimit';
 
@@ -23,12 +23,13 @@ if (Astro.request.method === 'POST') {
   qty = Math.max(1, Math.min(20, Number(fd.get('qty')) || 1)); sellerCode = String(fd.get('seller') ?? '').replace(/\D/g, '');
   try {
     if (await overLimit('RL_FORM', `checkout:${clientIp(Astro.request)}`)) throw new Error('Too many orders from here in a minute. Wait a minute, then try again.');
-    const o = await createOrder(e.id, { name, email, phone, qty, seller: sellerCode });
+    const credit = sellerCode ? (await guardedStudentByCode(sellerCode, Astro.request)).student : null;
+    const o = await createOrder(e.id, { name, email, phone, qty, seller: credit?.code });
     Astro.cookies.set('wb_order', o.token, { path: '/', httpOnly: true, sameSite: 'lax', secure: Astro.url.protocol === 'https:', maxAge: 60 * 60 * 24 * 60 });
     return Astro.redirect(`/tickets/${o.token}?go=1`, 303);
   } catch (x) { error = (x as Error).message; }
 }
-const student = sellerCode && !(await overLimit('RL_GUESS', clientIp(Astro.request))) ? await studentByCode(sellerCode) : null;
+const student = sellerCode ? (await guardedStudentByCode(sellerCode, Astro.request)).student : null;
 if (status.left !== null) qty = Math.min(qty, Math.max(1, status.left));
 const total = qty * e.tix_price;
 const day = `${fmtDow(e.date)}, ${fmtShort(e.date).replace(/, \d{4}$/, '')}`;

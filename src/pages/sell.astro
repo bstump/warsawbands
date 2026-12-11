@@ -5,8 +5,7 @@ import Layout from '../layouts/Layout.astro';
 import Header from '../components/Header.astro';
 import '../styles/tickets.css';
 import { icon } from '../lib/icons';
-import { overLimit, clientIp } from '../lib/ratelimit';
-import { studentByCode, studentFromCookie, ticketNoForSeller, sellerCookie, sellerEvents, sellerView, recordSale, parseNos, no4, lastFirst, codeSpaced, type Student } from '../lib/tickets';
+import { guardedStudentByCode, studentFromCookie, ticketNoForSeller, sellerCookie, sellerEvents, sellerView, recordSale, parseNos, no4, lastFirst, codeSpaced, type Student } from '../lib/tickets';
 
 const COOKIE = 'wb_seller';
 Astro.response.headers.set('Cache-Control', 'private, no-store');
@@ -20,8 +19,9 @@ if (Astro.request.method === 'POST') {
   const act = String(fd.get('act') ?? '');
   if (act === 'signin') {
     // Each try counts toward the guessing limit, so codes can't be found by trying them all.
-    const limited = await overLimit('RL_GUESS', clientIp(Astro.request));
-    student = limited ? null : await studentByCode(String(fd.get('code') ?? ''));
+    const g = await guardedStudentByCode(String(fd.get('code') ?? ''), Astro.request);
+    const limited = g.paused;
+    student = g.student;
     if (student) {
       Astro.cookies.set(COOKIE, await sellerCookie(student), { path: '/', httpOnly: true, sameSite: 'lax', secure, maxAge: 60 * 60 * 24 * 120 });
       return Astro.redirect('/sell', 303);

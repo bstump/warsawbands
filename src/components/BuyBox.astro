@@ -2,13 +2,12 @@
 /* The public "Tickets" box on an event page (mockup "Event page · visitors · Buy tickets"). Check out → /events/<slug>/checkout. */
 import '../styles/tickets.css';
 import { icon } from '../lib/icons';
-import { money, money2, studentByCode, type TicketEvent } from '../lib/tickets';
-import { overLimit, clientIp } from '../lib/ratelimit';
+import { money, money2, guardedStudentByCode, type TicketEvent } from '../lib/tickets';
 
 interface Props { event: TicketEvent; status: { open: boolean; left: number | null; closed: boolean; soldOut: boolean }; seller: string | null }
 const { event: e, status, seller } = Astro.props;
 // A seller code in the link shows the student's name, so looking codes up counts toward the guessing limit.
-const student = seller && !(await overLimit('RL_GUESS', clientIp(Astro.request))) ? await studentByCode(seller) : null;
+const student = seller ? (await guardedStudentByCode(seller, Astro.request)).student : null;
 const max = Math.min(20, status.left ?? 20);
 const qty = Math.min(max, 1) || 1;
 const first = student?.name.split(/\s+/)[0];

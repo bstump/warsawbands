@@ -7,6 +7,7 @@
  */
 import { env } from 'cloudflare:workers';
 import qrcode from 'qrcode-generator';
+import { overLimit, clientIp, guessingPaused, noteWrongGuess } from './ratelimit';
 
 const DB = () => env.DB;
 export const nowSql = () => new Date().toISOString().replace('T', ' ').slice(0, 19);
@@ -287,6 +288,14 @@ export async function removeStudent(id: number) {
   const used = await DB().prepare('SELECT 1 FROM tickets WHERE seller_id = ? UNION SELECT 1 FROM ticket_blocks WHERE student_id = ? LIMIT 1').bind(id, id).first();
   if (used) await DB().prepare('UPDATE students SET active = 0 WHERE id = ?').bind(id).run();
   else await DB().prepare('DELETE FROM students WHERE id = ?').bind(id).run();
+}
+/** A seller code typed or linked by a visitor: wrong codes are counted, and lookups pause after too many (see ratelimit.ts). */
+export async function guardedStudentByCode(code: string, req: Request) {
+  const ip = clientIp(req);
+  if ((await overLimit('RL_GUESS', ip)) || (await guessingPaused('seller', ip))) return { student: null, paused: true };
+  const student = await studentByCode(code);
+  if (!student && String(code ?? '').replace(/\D/g, '')) await noteWrongGuess('seller', ip);
+  return { student, paused: false };
 }
 export async function studentByCode(code: string) {
   const c = String(code ?? '').replace(/\D/g, '');
