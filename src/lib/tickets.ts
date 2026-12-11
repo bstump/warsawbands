@@ -294,6 +294,31 @@ export async function studentByCode(code: string) {
   return DB().prepare('SELECT * FROM students WHERE code = ? AND active = 1').bind(c).first<Student>();
 }
 
+/* The /sell cookie: "<student id>.<signature>", signed with a random key kept in settings ('seller_key'). The code itself
+   isn't in the cookie, so codes can't be guessed by setting the cookie by hand, and a new code signs the student out. */
+async function sellerKey() {
+  const row = await DB().prepare("SELECT value FROM settings WHERE key = 'seller_key'").first<{ value: string }>();
+  if (row) return JSON.parse(row.value) as string;
+  const k = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  await DB().prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('seller_key', ?)").bind(JSON.stringify(k)).run();
+  return JSON.parse((await DB().prepare("SELECT value FROM settings WHERE key = 'seller_key'").first<{ value: string }>())!.value) as string;
+}
+async function sellerSig(st: Student) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(await sellerKey()), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${st.id}:${st.code}`));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+export async function sellerCookie(st: Student) { return `${st.id}.${await sellerSig(st)}`; }
+export async function studentFromCookie(v: string | undefined) {
+  const m = String(v ?? '').match(/^(\d+)\.([0-9a-f]{64})$/);
+  if (!m) return null;
+  const st = await DB().prepare('SELECT * FROM students WHERE id = ? AND active = 1').bind(Number(m[1])).first<Student>();
+  if (!st) return null;
+  const want = await sellerSig(st);
+  let d = 0; for (let i = 0; i < 64; i++) d |= want.charCodeAt(i) ^ m[2].charCodeAt(i);
+  return d === 0 ? st : null;
+}
+
 /* ---------- online orders (GiveButter) ---------- */
 export async function createOrder(eventId: number, o: { name: string; email: string; phone: string; qty: number; seller?: string }) {
   const e = await getTicketEvent(eventId);
@@ -333,9 +358,11 @@ export async function orderTickets(orderId: number) {
 /** Mark an order paid and issue its tickets (once). */
 export async function fulfillOrder(orderId: number, gbTid: string | null) {
   const o = await DB().prepare('SELECT * FROM ticket_orders WHERE id = ?').bind(orderId).first<Order>();
-  if (!o || o.status === 'paid') return o;
+  if (!o || o.status !== 'pending') return o;
   const t = nowSql();
-  await DB().prepare("UPDATE ticket_orders SET status = 'paid', paid_at = ?, gb_tid = COALESCE(?, gb_tid) WHERE id = ?").bind(t, gbTid, orderId).run();
+  // Only the first of two deliveries arriving together gets past this (it flips pending → paid); the other stops here.
+  const r = await DB().prepare("UPDATE ticket_orders SET status = 'paid', paid_at = ?, gb_tid = COALESCE(?, gb_tid) WHERE id = ? AND status = 'pending'").bind(t, gbTid, orderId).run();
+  if (!r.meta.changes) return { ...o, status: 'paid' as const };
   const have = (await orderTickets(orderId)).length;
   if (have < o.qty) await insertTickets(o.event_id, await nextNo(o.event_id), o.qty - have, { order_id: o.id, seller_id: o.seller_id, buyer_name: o.name, buyer_contact: o.phone || o.email, paid_by: 'card', sold_at: t });
   return { ...o, status: 'paid' as const, paid_at: t };
@@ -457,5 +484,10 @@ export async function sellerView(eventId: number, studentId: number) {
   ]);
   const sold = tickets.filter((t) => t.sold_at).length;
   const left = tickets.filter((t) => t.block_id && !t.sold_at).length;
-  return { blocks: blocks.map((b) => ({ ...b, tickets: tickets.filter((t) => t.block_id === b.id) })), sold, left, codes: Object.fromEntries(tickets.filter((t) => t.block_id).map((t) => [t.code, t.no])) };
+  return { blocks: blocks.map((b) => ({ ...b, tickets: tickets.filter((t) => t.block_id === b.id) })), sold, left };
+}
+/** The number of a paper ticket from its code, only if it's in this student's blocks (for /sell's camera). */
+export async function ticketNoForSeller(eventId: number, code: string, studentId: number) {
+  const t = await DB().prepare('SELECT no FROM tickets WHERE event_id = ? AND code = ? AND seller_id = ? AND block_id IS NOT NULL AND void = 0').bind(eventId, cleanCode(code), studentId).first<{ no: number }>();
+  return t?.no ?? null;
 }

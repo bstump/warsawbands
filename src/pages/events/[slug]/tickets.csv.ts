@@ -2,7 +2,8 @@
 import type { APIRoute } from 'astro';
 import { getTicketEventBySlug, listAllTickets, no4, showCode } from '../../../lib/tickets';
 
-const cell = (v: unknown) => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+// Text that starts like a formula (=, +, -, @) gets a leading ' so Excel or Sheets shows it instead of running it.
+const cell = (v: unknown) => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 export const GET: APIRoute = async ({ params, locals, redirect }) => {
   if (!locals.user) return redirect('/admin/login');
   const e = await getTicketEventBySlug(params.slug!);

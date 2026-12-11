@@ -5,7 +5,8 @@ import Layout from '../layouts/Layout.astro';
 import Header from '../components/Header.astro';
 import '../styles/tickets.css';
 import { icon } from '../lib/icons';
-import { studentByCode, sellerEvents, sellerView, recordSale, parseNos, no4, lastFirst, codeSpaced, type Student } from '../lib/tickets';
+import { overLimit, clientIp } from '../lib/ratelimit';
+import { studentByCode, studentFromCookie, ticketNoForSeller, sellerCookie, sellerEvents, sellerView, recordSale, parseNos, no4, lastFirst, codeSpaced, type Student } from '../lib/tickets';
 
 const COOKIE = 'wb_seller';
 Astro.response.headers.set('Cache-Control', 'private, no-store');
@@ -18,18 +19,26 @@ if (Astro.request.method === 'POST') {
   const fd = await Astro.request.formData();
   const act = String(fd.get('act') ?? '');
   if (act === 'signin') {
-    student = await studentByCode(String(fd.get('code') ?? ''));
+    // Each try counts toward the guessing limit, so codes can't be found by trying them all.
+    const limited = await overLimit('RL_GUESS', clientIp(Astro.request));
+    student = limited ? null : await studentByCode(String(fd.get('code') ?? ''));
     if (student) {
-      Astro.cookies.set(COOKIE, student.code, { path: '/', httpOnly: true, sameSite: 'lax', secure, maxAge: 60 * 60 * 24 * 120 });
+      Astro.cookies.set(COOKIE, await sellerCookie(student), { path: '/', httpOnly: true, sameSite: 'lax', secure, maxAge: 60 * 60 * 24 * 120 });
       return Astro.redirect('/sell', 303);
     }
     await new Promise((r) => setTimeout(r, 800)); // slows down guessing codes
-    signinError = 'That code doesn’t match a student. Check it with your director.';
+    signinError = limited ? 'Too many tries. Wait a minute, then try again.' : 'That code doesn’t match a student. Check it with your director.';
+  } else if (act === 'lookup') {
+    // The camera read a paper ticket's QR code: its number, if it's one of this student's tickets. Codes stay on the
+    // server (with a code you can get in the door, so the page never lists them).
+    const st = await studentFromCookie(Astro.cookies.get(COOKIE)?.value);
+    const t = st ? await ticketNoForSeller(Number(fd.get('event')), String(fd.get('code') ?? ''), st.id) : null;
+    return new Response(JSON.stringify(t ? { no: t } : { error: st ? 'That ticket isn’t in your blocks.' : 'Sign in again.' }), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
   } else if (act === 'signout') {
     Astro.cookies.delete(COOKIE, { path: '/' });
     return Astro.redirect('/sell', 303);
   } else if (act === 'sale') {
-    student = await studentByCode(Astro.cookies.get(COOKIE)?.value ?? '');
+    student = await studentFromCookie(Astro.cookies.get(COOKIE)?.value);
     if (!student) return Astro.redirect('/sell', 303);
     form.nos = String(fd.get('nos') ?? ''); form.name = String(fd.get('name') ?? ''); form.contact = String(fd.get('contact') ?? ''); form.paid_by = String(fd.get('paid_by') ?? 'cash');
     const eventId = Number(fd.get('event'));
@@ -42,7 +51,7 @@ if (Astro.request.method === 'POST') {
     } catch (x) { error = (x as Error).message; }
   }
 }
-student ??= await studentByCode(Astro.cookies.get(COOKIE)?.value ?? '');
+student ??= await studentFromCookie(Astro.cookies.get(COOKIE)?.value);
 if (!student && Astro.cookies.has(COOKIE)) Astro.cookies.delete(COOKIE, { path: '/' });
 
 const events = student ? await sellerEvents(student.id) : [];
@@ -124,7 +133,6 @@ const canShare = !!(ev && ev.tix_online && ev.gb_url);
             <video playsinline muted></video><canvas hidden></canvas>
             <div class="tx-camera-bar"><span data-cam-msg>Point the camera at a ticket’s QR code</span><button type="button" class="tx-btn cream sm" data-cam-done>Done</button></div>
           </div>
-          <script type="application/json" data-codes set:html={JSON.stringify(view.codes)}></script>
         </>
       )}
       </>
@@ -145,7 +153,15 @@ const canShare = !!(ev && ev.tix_online && ev.gb_url);
   const cam = document.querySelector<HTMLElement>('[data-camera]');
   const scanBtn = document.querySelector('[data-scan]');
   if (cam && scanBtn) {
-    const codes: Record<string, number> = JSON.parse(document.querySelector('[data-codes]')!.textContent || '{}');
+    const eventId = (document.querySelector<HTMLInputElement>('form [name=event]'))?.value ?? '';
+    const asked = new Set<string>();
+    const lookup = async (c: string) => {
+      if (asked.has(c)) return; asked.add(c);
+      try {
+        const r = await (await fetch('/sell', { method: 'POST', body: new URLSearchParams({ act: 'lookup', event: eventId, code: c }) })).json();
+        if (r.no) add(r.no); else { msg.textContent = r.error; setTimeout(() => asked.delete(c), 3000); }
+      } catch { asked.delete(c); msg.textContent = 'No internet. Type the ticket numbers instead.'; }
+    };
     const nosIn = document.querySelector<HTMLInputElement>('[data-nos]')!, msg = cam.querySelector('[data-cam-msg]')!;
     const video = cam.querySelector('video')!, canvas = cam.querySelector('canvas')!, g = canvas.getContext('2d', { willReadFrequently: true })!;
     let stream: MediaStream | null = null, on = false;
@@ -164,7 +180,7 @@ const canShare = !!(ev && ev.tix_online && ev.gb_url);
         const r = jsQR(g.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' });
         if (r?.data) {
           const c = r.data.toUpperCase().replace(/[^A-Z0-9]/g, '');
-          if (codes[c]) add(codes[c]); else msg.textContent = 'That ticket isn’t in your blocks.';
+          if (c) lookup(c);
         }
       }
       setTimeout(tick, 250);

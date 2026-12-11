@@ -3,10 +3,12 @@
 import '../styles/tickets.css';
 import { icon } from '../lib/icons';
 import { money, money2, studentByCode, type TicketEvent } from '../lib/tickets';
+import { overLimit, clientIp } from '../lib/ratelimit';
 
 interface Props { event: TicketEvent; status: { open: boolean; left: number | null; closed: boolean; soldOut: boolean }; seller: string | null }
 const { event: e, status, seller } = Astro.props;
-const student = seller ? await studentByCode(seller) : null;
+// A seller code in the link shows the student's name, so looking codes up counts toward the guessing limit.
+const student = seller && !(await overLimit('RL_GUESS', clientIp(Astro.request))) ? await studentByCode(seller) : null;
 const max = Math.min(20, status.left ?? 20);
 const qty = Math.min(max, 1) || 1;
 const first = student?.name.split(/\s+/)[0];

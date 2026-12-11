@@ -8,7 +8,7 @@
  * transaction.succeeded → find the events using that campaign, find the order by the token in the UTM values (or else the
  * buyer's newest pending order with the same email), mark it paid, issue the tickets and email them. If they gave less than
  * the order, they get as many tickets as the gift covers; more is a donation. A payment with ticket line items and no
- * order (someone bought straight on GiveButter) still gets tickets.
+ * order (someone bought straight on GiveButter) still gets tickets, as many as the money covers.
  * refund.created → the order's tickets stop working: all of them for a full refund, or as many as a partial refund
  *   no longer covers (unused tickets first). Each refund counts once, even if GiveButter sends it again.
  */
@@ -78,6 +78,7 @@ export const POST: APIRoute = async ({ request, url }) => {
 
   const tx = body.data as Tx;
   const tid = String(tx.id);
+  if (!tid || tid === 'undefined') return new Response('Bad request', { status: 400 });
   if (await DB().prepare('SELECT 1 FROM ticket_orders WHERE gb_tid = ?').bind(tid).first()) return ok('already done');
   // One campaign can serve many events: look at every event that uses it.
   const code = String(tx.campaign_code ?? '').toLowerCase();
@@ -106,8 +107,8 @@ export const POST: APIRoute = async ({ request, url }) => {
   const ev = order ? evs.find((e) => e.id === order!.event_id)! : evs.length === 1 ? evs[0] : null;
   let orderId = order?.id;
   if (order) {
-    // Tickets the payment covers: GiveButter's ticket count when it has one, else what the gift pays for (never more than ordered).
-    const covered = qty || (ev!.tix_price > 0 && paid ? Math.min(order.qty, Math.floor(paid / ev!.tix_price)) : order.qty);
+    // Tickets the payment covers: what the money pays for, never more than ordered (nor more than GiveButter's ticket count, if any).
+    const covered = Math.min(order.qty, qty || order.qty, ev!.tix_price > 0 ? Math.floor(paid / ev!.tix_price) : order.qty);
     if (!covered) return ok('payment too small for a ticket');
     if (covered !== order.qty || (paid && paid !== order.amount)) {
       await DB().prepare('UPDATE ticket_orders SET qty = ?, amount = ? WHERE id = ?').bind(covered, paid || covered * ev!.tix_price, order.id).run();
@@ -117,11 +118,14 @@ export const POST: APIRoute = async ({ request, url }) => {
     if (!qty) return ok('no tickets in this payment');
     // Bought straight on GiveButter with no order: only safe when the campaign belongs to one event.
     if (!ev) return ok('campaign is shared by several events; no order to match');
+    // Only as many tickets as the money covers ("ticket" items could be something else, like raffle tickets).
+    const n = Math.min(qty, ev.tix_price > 0 ? Math.floor(paid / ev.tix_price) : 0);
+    if (!n) return ok('payment doesn’t cover a ticket');
     const seller = sellerCode(tx);
     const st = seller ? await studentByCode(seller) : null;
     const name = `${tx.first_name ?? ''} ${tx.last_name ?? ''}`.trim() || email || 'GiveButter buyer';
     const r = await DB().prepare('INSERT INTO ticket_orders (event_id, token, name, email, phone, qty, amount, seller_id, created_at) VALUES (?,?,?,?,?,?,?,?,?)')
-      .bind(ev.id, crypto.randomUUID().replace(/-/g, ''), name, email, String(tx.phone ?? ''), qty, Math.round(Number(tx.amount ?? 0) * 100) || qty * ev.tix_price, st?.id ?? null, nowSql()).run();
+      .bind(ev.id, crypto.randomUUID().replace(/-/g, ''), name, email, String(tx.phone ?? ''), n, paid, st?.id ?? null, nowSql()).run();
     orderId = Number(r.meta.last_row_id);
   }
   const o = await fulfillOrder(orderId, tid);
