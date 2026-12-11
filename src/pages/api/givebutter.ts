@@ -4,7 +4,8 @@
  *
  * Buyers pay with a one-time donation of the order's amount: our checkout sends them to the campaign's donation link with
  * ?amount= filled in and the order token as utm_content (see payUrl in lib/tickets.ts).
- * transaction.succeeded → find the event by campaign code, find the order by the token in the UTM values (or else the
+ * One campaign can be shared by any number of events.
+ * transaction.succeeded → find the events using that campaign, find the order by the token in the UTM values (or else the
  * buyer's newest pending order with the same email), mark it paid, issue the tickets and email them. If they gave less than
  * the order, they get as many tickets as the gift covers; more is a donation. A payment with ticket line items and no
  * order (someone bought straight on GiveButter) still gets tickets.
@@ -78,36 +79,44 @@ export const POST: APIRoute = async ({ request, url }) => {
   const tx = body.data as Tx;
   const tid = String(tx.id);
   if (await DB().prepare('SELECT 1 FROM ticket_orders WHERE gb_tid = ?').bind(tid).first()) return ok('already done');
+  // One campaign can serve many events: look at every event that uses it.
   const code = String(tx.campaign_code ?? '').toLowerCase();
-  const ev = code ? await DB().prepare('SELECT id, tix_price FROM events WHERE lower(gb_code) = ?').bind(code).first<{ id: number; tix_price: number }>() : null;
-  if (!ev) return ok('not a ticket campaign');
+  const { results: evs } = code
+    ? await DB().prepare('SELECT id, tix_price FROM events WHERE lower(gb_code) = ?').bind(code).all<{ id: number; tix_price: number }>()
+    : { results: [] as { id: number; tix_price: number }[] };
+  if (!evs.length) return ok('not a ticket campaign');
+  const evIds = evs.map((e) => e.id);
+  const inEvents = `event_id IN (${evIds.map(() => '?').join(',')})`;
 
   const email = String(tx.email ?? '').trim().toLowerCase();
   const paid = Math.round(Number(tx.amount ?? 0) * 100);
   const qty = ticketQty(tx);
-  type P = { id: number; qty: number; amount: number };
-  // 1. The order token GiveButter handed back in the UTM values.
+  type P = { id: number; event_id: number; qty: number; amount: number };
+  // 1. The order token GiveButter handed back in the UTM values (tokens are unique, so this also tells us the event).
   const token = utm(tx, 'content').toLowerCase();
   let order = /^[0-9a-f]{32}$/.test(token)
-    ? await DB().prepare("SELECT id, qty, amount FROM ticket_orders WHERE event_id = ? AND token = ? AND status = 'pending'").bind(ev.id, token).first<P>()
+    ? await DB().prepare(`SELECT id, event_id, qty, amount FROM ticket_orders WHERE ${inEvents} AND token = ? AND status = 'pending'`).bind(...evIds, token).first<P>()
     : null;
   // 2. Otherwise the buyer's newest pending order with the same email (same number of tickets first, if GiveButter says).
   if (!order && email) {
-    const { results: pending } = await DB().prepare(`SELECT id, qty, amount FROM ticket_orders WHERE event_id = ? AND status = 'pending' AND lower(email) = ? AND created_at >= datetime('now', '-3 days') ORDER BY id DESC`)
-      .bind(ev.id, email).all<P>();
+    const { results: pending } = await DB().prepare(`SELECT id, event_id, qty, amount FROM ticket_orders WHERE ${inEvents} AND status = 'pending' AND lower(email) = ? AND created_at >= datetime('now', '-3 days') ORDER BY id DESC`)
+      .bind(...evIds, email).all<P>();
     order = (qty ? pending.find((p) => p.qty === qty) : pending.find((p) => p.amount <= paid)) ?? pending[0] ?? null;
   }
+  const ev = order ? evs.find((e) => e.id === order!.event_id)! : evs.length === 1 ? evs[0] : null;
   let orderId = order?.id;
   if (order) {
     // Tickets the payment covers: GiveButter's ticket count when it has one, else what the gift pays for (never more than ordered).
-    const covered = qty || (ev.tix_price > 0 && paid ? Math.min(order.qty, Math.floor(paid / ev.tix_price)) : order.qty);
+    const covered = qty || (ev!.tix_price > 0 && paid ? Math.min(order.qty, Math.floor(paid / ev!.tix_price)) : order.qty);
     if (!covered) return ok('payment too small for a ticket');
     if (covered !== order.qty || (paid && paid !== order.amount)) {
-      await DB().prepare('UPDATE ticket_orders SET qty = ?, amount = ? WHERE id = ?').bind(covered, paid || covered * ev.tix_price, order.id).run();
+      await DB().prepare('UPDATE ticket_orders SET qty = ?, amount = ? WHERE id = ?').bind(covered, paid || covered * ev!.tix_price, order.id).run();
     }
   }
   if (!orderId) {
     if (!qty) return ok('no tickets in this payment');
+    // Bought straight on GiveButter with no order: only safe when the campaign belongs to one event.
+    if (!ev) return ok('campaign is shared by several events; no order to match');
     const seller = sellerCode(tx);
     const st = seller ? await studentByCode(seller) : null;
     const name = `${tx.first_name ?? ''} ${tx.last_name ?? ''}`.trim() || email || 'GiveButter buyer';
