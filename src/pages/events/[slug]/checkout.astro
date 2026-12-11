@@ -53,7 +53,7 @@ const day = `${fmtDow(e.date)}, ${fmtShort(e.date).replace(/, \d{4}$/, '')}`;
       </div>
       <div style="margin-top:8px"><button class="tx-btn ink lg full" type="submit"><Fragment set:html={icon('lock', 18, '#fbefc4')} />Pay {money(total)} with card</button></div>
       <div class="tx-row" style="margin-top:-4px"><button class="tx-btn white" type="submit">Apple Pay</button><button class="tx-btn white" type="submit">G Pay</button></div>
-      <div class="tx-fine" style="margin-top:0">The card form opens on GiveButter’s secure page and comes back here. The band never sees card numbers. Use the same email there and choose {qty} {qty === 1 ? 'ticket' : 'tickets'}.</div>
+      <div class="tx-fine" style="margin-top:0">The card form opens on GiveButter’s secure page and comes back here. The band never sees card numbers. The amount is filled in there; please don’t change it.</div>
     </form>
     )}
   </div>

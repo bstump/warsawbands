@@ -2,9 +2,12 @@
  * GiveButter webhook (GiveButter dashboard → Settings → Integrations → Webhooks; events: transaction.succeeded, refund.created).
  * GiveButter sends the webhook's signing secret in a `Signature` header; it must match GIVEBUTTER_WEBHOOK_SECRET.
  *
- * transaction.succeeded → find the event by campaign code, match the buyer's pending order (same email; checkout saved it
- * with the seller code), mark it paid, issue the tickets and email them. A payment with no pending order (someone bought
- * straight on GiveButter) still gets tickets, from the transaction's own details.
+ * Buyers pay with a one-time donation of the order's amount: our checkout sends them to the campaign's donation link with
+ * ?amount= filled in and the order token as utm_content (see payUrl in lib/tickets.ts).
+ * transaction.succeeded → find the event by campaign code, find the order by the token in the UTM values (or else the
+ * buyer's newest pending order with the same email), mark it paid, issue the tickets and email them. If they gave less than
+ * the order, they get as many tickets as the gift covers; more is a donation. A payment with ticket line items and no
+ * order (someone bought straight on GiveButter) still gets tickets.
  * refund.created → the order's tickets stop working.
  */
 import type { APIRoute } from 'astro';
@@ -33,11 +36,26 @@ function ticketQty(tx: Tx) {
   const items = [...(tx.line_items ?? []), ...(tx.transactions ?? []).flatMap((t) => t.line_items ?? [])];
   return items.filter((i) => /ticket/i.test(`${i.type ?? ''} ${i.subtype ?? ''} ${i.description ?? ''}`)).reduce((n, i) => n + (Number(i.quantity) || 1), 0);
 }
-/** A seller code from a custom question (e.g. "Student seller code") or a utm_content like "482917". */
+/** A UTM value, whether GiveButter sends {utm_content: "…"}, {content: "…"} or [{name/key: "utm_content", value: "…"}]. */
+function utm(tx: Tx, key: string): string {
+  const want = (k: unknown) => String(k ?? '').toLowerCase().replace(/^utm_/, '') === key;
+  const walk = (v: unknown): string => {
+    if (!v || typeof v !== 'object') return '';
+    if (Array.isArray(v)) { for (const x of v) { const r = walk(x); if (r) return r; } return ''; }
+    const o = v as Record<string, unknown>;
+    if ((want(o.name) || want(o.key)) && o.value != null) return String(o.value);
+    for (const [k, x] of Object.entries(o)) { if (want(k) && (typeof x === 'string' || typeof x === 'number')) return String(x); const r = walk(x); if (r) return r; }
+    return '';
+  };
+  let v: unknown = tx.utm_parameters;
+  if (typeof v === 'string') { try { v = JSON.parse(v); } catch { v = Object.fromEntries(new URLSearchParams(v as string)); } }
+  return walk(v).trim();
+}
+/** A seller code from a custom question (e.g. "Student seller code") or a utm_content that is exactly 6 digits. */
 function sellerCode(tx: Tx) {
   for (const f of tx.custom_fields ?? []) if (/seller|student/i.test(f.title ?? '')) { const d = String(f.value ?? '').replace(/\D/g, ''); if (d.length === 6) return d; }
-  const m = JSON.stringify(tx.utm_parameters ?? '').match(/utm_content[^0-9]{0,6}(\d{6})/);
-  return m?.[1] ?? null;
+  const c = utm(tx, 'content');
+  return /^\d{6}$/.test(c) ? c : null;
 }
 
 export const POST: APIRoute = async ({ request, url }) => {
@@ -62,15 +80,28 @@ export const POST: APIRoute = async ({ request, url }) => {
   if (!ev) return ok('not a ticket campaign');
 
   const email = String(tx.email ?? '').trim().toLowerCase();
+  const paid = Math.round(Number(tx.amount ?? 0) * 100);
   const qty = ticketQty(tx);
-  // The buyer's pending order from our checkout: same email, newest first, preferring the same number of tickets.
-  const { results: pending } = await DB().prepare(`SELECT id, qty FROM ticket_orders WHERE event_id = ? AND status = 'pending' AND lower(email) = ? AND created_at >= datetime('now', '-3 days') ORDER BY id DESC`)
-    .bind(ev.id, email).all<{ id: number; qty: number }>();
-  let orderId = (pending.find((p) => !qty || p.qty === qty) ?? pending[0])?.id;
-
-  if (orderId && qty && pending.find((p) => p.id === orderId)!.qty !== qty) {
-    // They changed the number on GiveButter: GiveButter's count wins.
-    await DB().prepare('UPDATE ticket_orders SET qty = ?, amount = ? WHERE id = ?').bind(qty, qty * ev.tix_price, orderId).run();
+  type P = { id: number; qty: number; amount: number };
+  // 1. The order token GiveButter handed back in the UTM values.
+  const token = utm(tx, 'content').toLowerCase();
+  let order = /^[0-9a-f]{32}$/.test(token)
+    ? await DB().prepare("SELECT id, qty, amount FROM ticket_orders WHERE event_id = ? AND token = ? AND status = 'pending'").bind(ev.id, token).first<P>()
+    : null;
+  // 2. Otherwise the buyer's newest pending order with the same email (same number of tickets first, if GiveButter says).
+  if (!order && email) {
+    const { results: pending } = await DB().prepare(`SELECT id, qty, amount FROM ticket_orders WHERE event_id = ? AND status = 'pending' AND lower(email) = ? AND created_at >= datetime('now', '-3 days') ORDER BY id DESC`)
+      .bind(ev.id, email).all<P>();
+    order = (qty ? pending.find((p) => p.qty === qty) : pending.find((p) => p.amount <= paid)) ?? pending[0] ?? null;
+  }
+  let orderId = order?.id;
+  if (order) {
+    // Tickets the payment covers: GiveButter's ticket count when it has one, else what the gift pays for (never more than ordered).
+    const covered = qty || (ev.tix_price > 0 && paid ? Math.min(order.qty, Math.floor(paid / ev.tix_price)) : order.qty);
+    if (!covered) return ok('payment too small for a ticket');
+    if (covered !== order.qty || (paid && paid !== order.amount)) {
+      await DB().prepare('UPDATE ticket_orders SET qty = ?, amount = ? WHERE id = ?').bind(covered, paid || covered * ev.tix_price, order.id).run();
+    }
   }
   if (!orderId) {
     if (!qty) return ok('no tickets in this payment');

@@ -89,9 +89,10 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
 - **Paper tickets:** editors make numbered blocks for students (Manage → Students holds the sellers and their 6-digit codes;
   code cards at `/admin/student-cards`). Print sheets `/events/<slug>/tickets/print?block=`, 10 per Letter page, each ticket
   with its own 8-character code + QR and the time it was issued. Students record buyers at `/sell` (code sign-in, cookie).
-- **Online:** Buy box → our checkout (`/events/<slug>/checkout`) saves a pending order → pay on **GiveButter** (campaign link set
-  per event). GiveButter's webhook (`/api/givebutter`, secret `GIVEBUTTER_WEBHOOK_SECRET`) matches the payment to the order by
-  email/qty, issues tickets and emails the link to `/tickets/<token>`. Refunds are done in GiveButter; its refund webhook voids them.
+- **Online:** Buy box → our checkout (`/events/<slug>/checkout`) saves a pending order → pay on **GiveButter** as a one-time
+  donation (Bobbie's choice): the campaign's donation link gets `?amount=` and the order token as `utm_content` (`payUrl`).
+  GiveButter's webhook (`/api/givebutter`, secret `GIVEBUTTER_WEBHOOK_SECRET`) finds the order by that token (email as a fallback;
+  a smaller gift gets as many tickets as it covers), issues tickets and emails the link to `/tickets/<token>`. Refunds are done in GiveButter; its refund webhook voids them.
   A student's share link `/events/<slug>?seller=<code>` credits the sale to them.
 - **Door:** `/events/<slug>/scan` (editors) reads QR codes with the camera (jsQR). The ticket list is saved on the phone, so it keeps
   working offline; check-ins queue and sync later. The bar shows when the list was last updated. Printable door list and CSV too.

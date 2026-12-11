@@ -5,7 +5,7 @@ import Layout from '../../layouts/Layout.astro';
 import Header from '../../components/Header.astro';
 import '../../styles/tickets.css';
 import { icon } from '../../lib/icons';
-import { getOrder, orderTickets, getTicketEvent, money, no4, showCode, qrSvg, stamp } from '../../lib/tickets';
+import { getOrder, orderTickets, getTicketEvent, money, no4, showCode, qrSvg, stamp, payUrl } from '../../lib/tickets';
 import { fmtShort, fmtDow, fmtTime } from '../../lib/format';
 
 const token = Astro.params.token!;
@@ -21,10 +21,11 @@ const tix = (await orderTickets(o.id)).filter((t) => !t.void);
 const first = o.name.split(/\s+/)[0];
 const go = Astro.url.searchParams.get('go') === '1' && o.status === 'pending';
 const when = `${fmtDow(e.date)}, ${fmtShort(e.date)}${e.time && !e.time_tbd ? ` · ${fmtTime(e.time, 0)}` : ''}`;
+const pay = e.gb_url && o.status === 'pending' ? payUrl(e.gb_url, o.token, o.amount) : '';
 ---
 <Layout title={`Your tickets · ${e.title}`} description={`Tickets for ${e.title}`}>
   <section class="block b-orange tx-noprint" style="border-bottom:3px solid var(--ink)"><Header active="events" /></section>
-  <div class="tx tx-narrow" data-order={o.token} data-status={o.status} data-gb={e.gb_url ?? ''} data-go={go ? '1' : ''}>
+  <div class="tx tx-narrow" data-order={o.token} data-status={o.status} data-gb={pay} data-go={go ? '1' : ''}>
     {o.status === 'paid' && <>
       <div class="tx-ok tx-noprint"><Fragment set:html={icon('check', 26, '#fff', 3)} /><span><strong>You’re all set, {first}!</strong><span>{tix.length} {tix.length === 1 ? 'ticket' : 'tickets'} · {money(o.amount)} paid · sent to {o.email}</span></span></div>
       <h1 class="tx-display" style="font-size:34px;margin-top:18px">Show these at the door</h1>
@@ -47,8 +48,8 @@ const when = `${fmtDow(e.date)}, ${fmtShort(e.date)}${e.time && !e.time_tbd ? ` 
         <strong style="display:block">{o.qty} × {e.tix_name || `${e.title} ticket`} · {money(o.amount)}</strong>
         <span style="font-size:14px;color:#5a4b3c">{o.name} · {o.email}</span>
       </div>
-      <p style="font-size:15px;line-height:1.5;margin-top:16px">Pay on GiveButter with the same email (<strong>{o.email}</strong>) and choose <strong>{o.qty} {o.qty === 1 ? 'ticket' : 'tickets'}</strong>. As soon as GiveButter confirms, your tickets show up here and in your email.</p>
-      <div style="margin-top:14px"><a class="tx-btn ink lg full" href={e.gb_url ?? '#'} data-gb-link><Fragment set:html={icon('lock', 18, '#fbefc4')} />Pay {money(o.amount)} on GiveButter</a></div>
+      <p style="font-size:15px;line-height:1.5;margin-top:16px">On GiveButter, give <strong>{money(o.amount)}</strong> once (it’s filled in for you) for your {o.qty} {o.qty === 1 ? 'ticket' : 'tickets'}. As soon as GiveButter confirms, your tickets show up here and are emailed to <strong>{o.email}</strong>.</p>
+      <div style="margin-top:14px"><a class="tx-btn ink lg full" href={pay || '#'} data-gb-link><Fragment set:html={icon('lock', 18, '#fbefc4')} />Pay {money(o.amount)} on GiveButter</a></div>
       <p class="tx-fine" data-wait>Already paid? This page checks every few seconds.</p>
     </>}
     {o.status === 'refunded' && <>

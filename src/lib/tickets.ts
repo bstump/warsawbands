@@ -288,7 +288,18 @@ export async function createOrder(eventId: number, o: { name: string; email: str
   const token = crypto.randomUUID().replace(/-/g, '');
   await DB().prepare('INSERT INTO ticket_orders (event_id, token, name, email, phone, qty, amount, seller_id) VALUES (?,?,?,?,?,?,?,?)')
     .bind(eventId, token, name, email, phone, qty, qty * e.tix_price, seller?.id ?? null).run();
-  return { token, gbUrl: e.gb_url! };
+  return { token, gbUrl: payUrl(e.gb_url!, token, qty * e.tix_price) };
+}
+/** The GiveButter donation link for one order: the amount is filled in, and the order token rides along as utm_content
+ *  (GiveButter passes UTM values back in the webhook, which is how the payment finds its order). */
+export function payUrl(gbUrl: string, token: string, cents: number) {
+  const u = new URL(gbUrl);
+  u.searchParams.set('amount', (cents / 100).toFixed(cents % 100 ? 2 : 0));
+  u.searchParams.set('frequency', 'once');
+  u.searchParams.set('utm_source', 'warsawbands');
+  u.searchParams.set('utm_medium', 'tickets');
+  u.searchParams.set('utm_content', token);
+  return u.toString();
 }
 export async function getOrder(token: string) {
   return DB().prepare('SELECT * FROM ticket_orders WHERE token = ?').bind(token).first<Order>();
