@@ -29,7 +29,9 @@ export const GET: APIRoute = async ({ params, url, locals }) => {
     // Remove images drawn for this page's earlier title, summary or photo.
     locals.cfContext?.waitUntil?.(
       env.MEDIA.list({ prefix }).then(({ objects }) => {
-        const old = objects.map((o) => o.key).filter((k) => k !== key);
+        // Only this page's own images (og/about/pep-band-<hash>.png, not pep-band-2's).
+        const mine = new RegExp(`^og/about/${page.slug.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-[0-9a-f]+\\.png$`);
+        const old = objects.map((o) => o.key).filter((k) => k !== key && mine.test(k));
         return old.length ? env.MEDIA.delete(old) : undefined;
       }),
     );

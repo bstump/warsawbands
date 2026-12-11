@@ -99,7 +99,7 @@ ${creamBox(esc(m.message).replace(/\r?\n/g, '<br>'))}
   const text = `New message for ${m.dept}\n\nFrom: ${m.name} <${m.email}>\nSubject: ${topic}\n\n${m.message}\n\n—\nHit Reply to answer ${first} directly.\nSent from the ${m.dept} contact form on ${host} · ${when}. This message isn’t saved on the website.`;
 
   return {
-    subject: `${m.dept}: ${topic}`,
+    subject: `${m.dept}: ${topic}`.replace(/[\r\n\t\0]+/g, ' '),
     fromName: `${m.name.replace(/["<>\r\n]/g, '').slice(0, 60)} via Warsaw Bands`,
     html,
     text,

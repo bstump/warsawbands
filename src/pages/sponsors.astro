@@ -1,4 +1,5 @@
 ---
+import { isSafeHref } from '../lib/safe-url';
 import Layout from '../layouts/Layout.astro';
 import Header from '../components/Header.astro';
 import { getPage, listSponsors } from '../lib/db';
@@ -43,7 +44,7 @@ const tierList = JSON.stringify(tiers.map((t) => ({ id: t.id, name: t.name })));
               const inner = s.logo ? <img src={s.logo} alt={s.name} loading="lazy" /> : <span class="nm">{s.name}</span>;
               return (
                 <div style={`position:relative;${s.published ? '' : 'opacity:.6'}`}>
-                  {s.url && !editing ? <a class="logo-tile" href={s.url} target="_blank" rel="noopener" title={s.name}>{inner}</a> : <span class="logo-tile" title={s.name}>{inner}</span>}
+                  {s.url && isSafeHref(s.url) && !editing ? <a class="logo-tile" href={s.url} target="_blank" rel="noopener" title={s.name}>{inner}</a> : <span class="logo-tile" title={s.name}>{inner}</span>}
                   {editing && (
                     <span class="e-tools e-on-photo">
                       {!s.published && <span class="tag tag-ink">{s.is_new ? 'Draft' : 'Hidden'}</span>}

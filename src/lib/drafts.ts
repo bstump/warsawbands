@@ -5,6 +5,7 @@
 import { env } from 'cloudflare:workers';
 import { slugify } from './format';
 import { sanitizeHtml } from './sanitize';
+import { webUrl, isSafeHref, isSafeImage } from './safe-url';
 
 const DB = () => env.DB;
 const now = () => new Date().toISOString().replace('T', ' ').slice(0, 19);
@@ -33,14 +34,39 @@ export async function cleanValue(entity: Entity, field: string, value: unknown):
   if (RICH.has(`${entity}.${field}`)) return sanitizeHtml(String(value ?? ''));
   if (field === 'time_tbd') return value ? 1 : 0;
   if (field === 'page_id' || field === 'tier_id') return value ? Number(value) : null;
-  if (field === 'data') return typeof value === 'string' ? value : JSON.stringify(value ?? {});
+  if (field === 'data') return cleanSectionData(value);
   if (field === 'date' && !/^\d{4}-\d{2}-\d{2}$/.test(String(value))) throw new Error('Pick a date.');
   if (field === 'time' && value && !/^\d{2}:\d{2}$/.test(String(value))) throw new Error('Use a time like 14:00.');
   if (field === 'state') return String(value ?? '').trim().toUpperCase().slice(0, 2);
   if (field === 'slug') return slugify(String(value ?? ''));
-  if (field === 'url' || field === 'contact_email') { const s = String(value ?? '').trim(); return s || null; }
+  if (field === 'url') return webUrl(value);
+  if (field === 'hero_image' || field === 'image' || field === 'logo') {
+    const s = String(value ?? '').trim();
+    if (s && !isSafeImage(s)) throw new Error('That picture link can’t be used. Upload the photo instead.');
+    return s || null;
+  }
+  if (field === 'contact_email') { const s = String(value ?? '').trim(); return s || null; }
   if (typeof value === 'string') return value.trim().slice(0, 20000);
   return value ?? null;
+}
+
+/** A lineup page section's settings (JSON): only the known keys; text is sanitized and links/photos checked. */
+async function cleanSectionData(value: unknown) {
+  let d: Record<string, unknown> = {};
+  try { d = typeof value === 'string' ? JSON.parse(value) : (value as Record<string, unknown>) ?? {}; } catch { throw new Error('Bad section data.'); }
+  if (!d || typeof d !== 'object' || Array.isArray(d)) d = {};
+  const str = (v: unknown, max = 300) => (typeof v === 'string' ? v.trim().slice(0, max) : undefined);
+  const out: Record<string, unknown> = {};
+  if (str(d.heading) !== undefined) out.heading = str(d.heading);
+  if (typeof d.body === 'string') out.body = await sanitizeHtml(d.body.slice(0, 20000));
+  if (str(d.label) !== undefined) out.label = str(d.label, 80);
+  if (typeof d.href === 'string') { const h = d.href.trim(); if (h && !isSafeHref(h)) throw new Error('Use a link like /contact or https://…'); out.href = h; }
+  if (str(d.video) !== undefined) out.video = str(d.video, 300);
+  if (Array.isArray(d.images)) {
+    out.images = d.images.slice(0, 200).filter((im) => im && typeof im === 'object' && isSafeImage((im as { url?: unknown }).url))
+      .map((im) => ({ url: String((im as { url: string }).url).trim(), caption: str((im as { caption?: unknown }).caption) ?? '' }));
+  }
+  return JSON.stringify(out);
 }
 
 export async function saveDraft(entity: Entity, id: number, field: string, value: unknown, userId: number | null) {
@@ -136,7 +162,9 @@ export async function publishDrafts(ids?: number[]) {
       continue;
     }
     if (!FIELDS[r.entity as keyof typeof FIELDS].includes(r.field)) continue;
-    let v = value;
+    // Clean again on the way out, so a draft saved before a check existed can't publish anything unsafe.
+    let v: unknown;
+    try { v = await cleanValue(r.entity, r.field, value); } catch { continue; }
     if (r.entity === 'page' && r.field === 'slug') {
       const p = await DB().prepare('SELECT kind FROM pages WHERE id = ?').bind(r.entity_id).first<{ kind: string }>();
       if (!p || p.kind === 'system') continue;

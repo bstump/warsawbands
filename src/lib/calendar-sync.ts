@@ -174,7 +174,10 @@ export async function syncCalendar(): Promise<SyncResult> {
   try {
     const res = await fetch(settings.feed_url, { headers: { accept: 'text/calendar' } });
     if (!res.ok) throw new Error(`ParentSquare answered ${res.status}. Check the calendar link.`);
+    // A calendar feed is a few hundred KB; refuse anything huge so the hourly job can't run out of memory.
+    if (Number(res.headers.get('content-length') || 0) > 10e6) throw new Error('That calendar is too big to read.');
     const text = await res.text();
+    if (text.length > 10e6) throw new Error('That calendar is too big to read.');
     if (!text.includes('BEGIN:VCALENDAR')) throw new Error('That link didn’t return a calendar.');
     const result = await apply(parseIcs(text), new Set(settings.kinds));
     await saveCalendarSettings({ ...settings, last_sync: new Date().toISOString(), last_error: null, last_result: result });

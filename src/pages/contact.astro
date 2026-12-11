@@ -5,6 +5,7 @@ import { getPage, getSetting, DEFAULT_SITE } from '../lib/db';
 import { getContacts, splitEmails } from '../lib/contacts';
 import { sendMail } from '../lib/mail';
 import { contactEmail } from '../lib/emails';
+import { overLimit, clientIp } from '../lib/ratelimit';
 
 const [page, contacts, site] = await Promise.all([getPage('system', 'contact'), getContacts(), getSetting('site', DEFAULT_SITE)]);
 const departments = contacts.map((c) => ({ slug: c.id, title: c.name, emails: splitEmails(c.emails) }));
@@ -14,13 +15,18 @@ const values = { dept: Astro.url.searchParams.get('to') || '', name: '', email: 
 
 if (Astro.request.method === 'POST') {
   const f = await Astro.request.formData();
-  for (const k of Object.keys(values) as (keyof typeof values)[]) values[k] = String(f.get(k) ?? '').trim().slice(0, k === 'message' ? 5000 : 200);
+  // One-line fields lose line breaks and control characters (they end up in email headers).
+  for (const k of Object.keys(values) as (keyof typeof values)[]) {
+    const v = String(f.get(k) ?? '');
+    values[k] = (k === 'message' ? v.replace(/[\0\x08\x0b\x0c\x0e-\x1f\x7f]/g, '') : v.replace(/[\0-\x1f\x7f]+/g, ' ')).trim().slice(0, k === 'message' ? 5000 : 200);
+  }
   const dept = departments.find((d) => d.slug === values.dept);
   const started = Number(f.get('t') || 0);
   if (f.get('website')) status = 'ok'; // honeypot: pretend success for bots
-  else if (started && Date.now() - started < 2500) status = 'ok';
+  else if (!started || Date.now() - started < 2500) status = 'ok'; // sent too fast (or not from our form): a bot
+  else if (await overLimit('RL_FORM', `contact:${clientIp(Astro.request)}`)) { status = 'err'; errMsg = 'You’ve sent several messages in a row. Please wait a minute, then try again.'; }
   else if (!dept) { status = 'err'; errMsg = 'Please choose a department.'; }
-  else if (!values.name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email) || !values.message) { status = 'err'; errMsg = 'Please fill in your name, a valid email, and a message.'; }
+  else if (!values.name || !/^[^\s@"<>()[\]\\,;:]+@[^\s@"<>()[\]\\,;:]+\.[^\s@"<>()[\]\\,;:]+$/.test(values.email) || !values.message) { status = 'err'; errMsg = 'Please fill in your name, a valid email, and a message.'; }
   else {
     // Messages are emailed only (not stored), so tell the visitor if it didn't go out.
     // A contact with no address yet falls back to the first one that has one (General Inquiry).

@@ -34,6 +34,11 @@
 	"vars": { "EMAIL_FROM": "website@warsawbands.org" },
 	// Headless browser that draws the link-preview (OG) images for lineup pages.
 	"browser": { "binding": "BROWSER" },
+	// Rate limits (src/lib/ratelimit.ts): RL_GUESS for password guessing, RL_FORM for the contact form.
+	"ratelimits": [
+		{ "name": "RL_GUESS", "namespace_id": "1001", "simple": { "limit": 10, "period": 60 } },
+		{ "name": "RL_FORM", "namespace_id": "1002", "simple": { "limit": 6, "period": 60 } }
+	],
 	"r2_buckets": [
 		{
 			"binding": "MEDIA",
