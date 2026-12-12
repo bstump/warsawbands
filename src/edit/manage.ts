@@ -80,7 +80,7 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
   },
 
   async students(el, ctx) {
-    type St = { id: number; name: string; info: string; code: string; sold: number };
+    type St = { id: number; name: string; code: string; sold: number };
     const { students } = await api<{ students: St[] }>('tix-students');
     const spaced = (c: string) => `${c.slice(0, 3)} ${c.slice(3)}`;
     el.innerHTML = `
@@ -88,7 +88,6 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
         <strong>Add a student</strong>
         <div class="mrow" style="margin-top:10px">
           <label class="field" style="flex:1 1 190px">Name<input name="name" required maxlength="80" autocomplete="off"></label>
-          <label class="field" style="flex:1 1 130px">Instrument · grade<input name="info" maxlength="60" placeholder="Tuba · 10" autocomplete="off"></label>
           <button class="btn btn-ink btn-sm mbtn" type="submit">Add</button>
         </div>
         <p class="mnote">Each student gets a 6-digit seller code. They use it to record their sales and to share their own buy link. No email or password needed.</p>
@@ -98,12 +97,12 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
         <span class="mrow"><a class="btn btn-sm mbtn mbtn-white" href="/admin/student-cards" target="_blank"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="7"/></svg>Print code cards</a><button type="button" class="btn btn-sm mbtn mbtn-white" data-import>Import list</button></span>
       </div>
       <form class="mitem" data-import-form hidden style="display:block;margin-top:12px">
-        <label class="field">One student per line: name, then instrument · grade after a comma<textarea name="text" rows="6" placeholder="Lucas Brown, Tuba · 10&#10;Emma Davis, Flute · 9"></textarea></label>
+        <label class="field">One student name per line<textarea name="text" rows="6" placeholder="Lucas Brown&#10;Emma Davis"></textarea></label>
         <div class="mrow" style="margin-top:10px;justify-content:flex-end"><button type="button" class="e-pill" data-import-cancel>Cancel</button><button class="btn btn-ink btn-sm mbtn" type="submit">Add these students</button></div>
       </form>
       <ul class="mlist mstudents">${students.map((s) => `
-        <li class="mitem" data-id="${s.id}" data-name="${esc(s.name)}" data-info="${esc(s.info)}">
-          <span class="grow"><strong>${esc(s.name)}</strong><small>${s.info ? `${esc(s.info)} · ` : ''}${s.sold} ${s.sold === 1 ? 'ticket' : 'tickets'} sold this year</small></span>
+        <li class="mitem" data-id="${s.id}" data-name="${esc(s.name)}">
+          <span class="grow"><strong>${esc(s.name)}</strong><small>${s.sold} ${s.sold === 1 ? 'ticket' : 'tickets'} sold this year</small></span>
           <span class="mcode">${spaced(s.code)}</span>
           <button type="button" class="mmore" aria-label="More for ${esc(s.name)}" aria-haspopup="menu" data-more>⋯</button>
         </li>`).join('')}</ul>
@@ -111,7 +110,7 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
     const run = async (f: () => Promise<unknown>) => { try { await f(); ctx.reload(); } catch (x) { alert((x as Error).message); } };
     el.querySelector<HTMLFormElement>('[data-add]')!.addEventListener('submit', (e) => {
       e.preventDefault(); const fd = new FormData(e.target as HTMLFormElement);
-      run(() => api('tix-student-add', { name: fd.get('name'), info: fd.get('info') }));
+      run(() => api('tix-student-add', { name: fd.get('name') }));
     });
     const imp = el.querySelector<HTMLFormElement>('[data-import-form]')!;
     el.querySelector('[data-import]')!.addEventListener('click', () => { imp.hidden = false; imp.querySelector('textarea')!.focus(); });
@@ -140,10 +139,9 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
         if (m.dataset.m === 'rename') {
           li.innerHTML = `<form class="mrow" style="flex:1" data-rename>
             <label class="field" style="flex:1 1 170px">Name<input name="name" required maxlength="80" value="${esc(name)}"></label>
-            <label class="field" style="flex:1 1 120px">Instrument · grade<input name="info" maxlength="60" value="${esc(li.dataset.info)}"></label>
             <button class="btn btn-ink btn-sm mbtn" type="submit">Save</button><button type="button" class="e-pill" data-cancel-rename>Cancel</button></form>`;
           const f = li.querySelector<HTMLFormElement>('form')!; f.querySelector('input')!.focus();
-          f.addEventListener('submit', (ev) => { ev.preventDefault(); const fd = new FormData(f); run(() => api('tix-student-update', { id, name: fd.get('name'), info: fd.get('info') })); });
+          f.addEventListener('submit', (ev) => { ev.preventDefault(); const fd = new FormData(f); run(() => api('tix-student-update', { id, name: fd.get('name') })); });
           f.querySelector('[data-cancel-rename]')!.addEventListener('click', () => ctx.reload());
         }
         return;

@@ -26,7 +26,6 @@ const host = Astro.url.host;
     .top { display: flex; align-items: center; gap: 8px; font-size: 9px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; line-height: 1.2; }
     .top img { height: 24px; }
     .name { font-family: 'Anton', sans-serif; font-size: 24px; text-transform: uppercase; line-height: 1; margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .info { font-size: 11px; color: #5a4b3c; margin-top: 2px; min-height: 13px; }
     .code { margin-top: auto; display: flex; justify-content: space-between; align-items: flex-end; gap: 8px; }
     .code b { font: 800 28px/1 ui-monospace, 'SF Mono', Menlo, monospace; letter-spacing: .12em; background: #f3e2ae; border-radius: 8px; padding: 6px 10px; }
     .code span { font-size: 10px; text-align: right; line-height: 1.35; }
@@ -43,7 +42,6 @@ const host = Astro.url.host;
         <div class="card">
           <div class="top"><img src="/images/logo-black.webp" alt=""><span>Warsaw Bands<br>Ticket seller</span></div>
           <div class="name">{s.name}</div>
-          <div class="info">{s.info}</div>
           <div class="code"><b>{codeSpaced(s.code)}</b><span>Record sales at<br><strong>{host}/sell</strong><br>Keep this code to yourself</span></div>
         </div>
       ))}

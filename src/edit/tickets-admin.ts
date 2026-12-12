@@ -4,7 +4,7 @@ import { api, esc } from './api';
 const root = document.querySelector<HTMLElement>('[data-tix]');
 if (root) init(root);
 
-type St = { id: number; name: string; code: string; info: string };
+type St = { id: number; name: string; code: string };
 type Ty = { id: number; name: string; price: number };
 const money = (c: number) => `$${(c / 100).toFixed(c % 100 ? 2 : 0)}`;
 const no4 = (n: number) => String(n).padStart(4, '0');

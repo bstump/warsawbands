@@ -21,7 +21,7 @@ const orderRow = (o: (typeof orders)[number]) => ({ ...o, nums: nums(o.nos) });
 const latest = orders.slice(0, 3).map(orderRow);
 const allOrders = orders.map(orderRow);
 const base = `/events/${e.slug}`;
-const studentsJson = JSON.stringify(students.map((s) => ({ id: s.id, name: s.name, code: s.code, info: s.info })));
+const studentsJson = JSON.stringify(students.map((s) => ({ id: s.id, name: s.name, code: s.code })));
 const statusOf = (t: (typeof all)[number]) => t.void ? 'Void' : t.checked_in_at ? 'Checked in' : t.sold_at ? 'Sold' : 'With student';
 const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/transactions/${encodeURIComponent(tid)}` : 'https://dashboard.givebutter.com/transactions';
 ---

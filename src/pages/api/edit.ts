@@ -151,13 +151,13 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         return json({ ok: true });
       }
       case 'tix-students': return json({ students: await T.listStudents() });
-      case 'tix-student-add': return json({ ok: true, ...(await T.addStudent(String(b.name ?? ''), String(b.info ?? ''))) });
+      case 'tix-student-add': return json({ ok: true, ...(await T.addStudent(String(b.name ?? ''))) });
       case 'tix-student-import': {
         const lines = String(b.text ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 300);
-        for (const l of lines) { const [name, ...info] = l.split(/\t|,/); await T.addStudent(name, info.join(',').trim()); }
+        for (const l of lines) await T.addStudent(l.split('\t')[0]);
         return json({ ok: true, n: lines.length });
       }
-      case 'tix-student-update': await T.updateStudent(Number(b.id), String(b.name ?? ''), String(b.info ?? '')); return json({ ok: true });
+      case 'tix-student-update': await T.updateStudent(Number(b.id), String(b.name ?? '')); return json({ ok: true });
       case 'tix-student-code': return json({ ok: true, code: await T.newCodeFor(Number(b.id)) });
       case 'tix-student-remove': await T.removeStudent(Number(b.id)); return json({ ok: true });
 

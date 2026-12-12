@@ -16,7 +16,6 @@ ALTER TABLE events ADD COLUMN gb_code TEXT;                               -- its
 CREATE TABLE students (
   id INTEGER PRIMARY KEY,
   name TEXT NOT NULL,
-  info TEXT NOT NULL DEFAULT '',                    -- "Clarinet · 11"
   code TEXT NOT NULL UNIQUE,                        -- 6 digits
   active INTEGER NOT NULL DEFAULT 1,                -- 0 = removed (kept for the records)
   created_at TEXT NOT NULL DEFAULT (datetime('now'))

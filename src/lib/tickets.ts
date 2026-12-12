@@ -19,7 +19,7 @@ export interface TicketEvent {
   tix_on: number; tix_price: number; tix_limit: number | null; tix_online: number; tix_close: string | null;
   tix_name: string | null; tix_note: string | null; gb_url: string | null; gb_code: string | null;
 }
-export interface Student { id: number; name: string; info: string; code: string; active: number; created_at: string }
+export interface Student { id: number; name: string; code: string; active: number; created_at: string }
 export interface Block { id: number; event_id: number; letter: string; student_id: number | null; first_no: number; last_no: number; printed_at: string | null; created_at: string }
 export interface Ticket {
   id: number; event_id: number; no: number; code: string; block_id: number | null; order_id: number | null; seller_id: number | null;
@@ -352,17 +352,17 @@ export async function listStudents(all = false) {
     FROM students s ${all ? '' : 'WHERE s.active = 1'} ORDER BY s.name COLLATE NOCASE`).all<Student & { sold: number }>();
   return results;
 }
-export async function addStudent(name: string, info = '') {
-  name = name.trim().slice(0, 80); info = info.trim().slice(0, 60);
-  if (!name) throw new Error('Add the student’s name.');
-  const code = await newStudentCode();
-  const r = await DB().prepare('INSERT INTO students (name, info, code) VALUES (?,?,?)').bind(name, info, code).run();
-  return { id: Number(r.meta.last_row_id), code };
-}
-export async function updateStudent(id: number, name: string, info: string) {
+export async function addStudent(name: string) {
   name = name.trim().slice(0, 80);
   if (!name) throw new Error('Add the student’s name.');
-  await DB().prepare('UPDATE students SET name = ?, info = ? WHERE id = ?').bind(name, info.trim().slice(0, 60), id).run();
+  const code = await newStudentCode();
+  const r = await DB().prepare('INSERT INTO students (name, code) VALUES (?,?)').bind(name, code).run();
+  return { id: Number(r.meta.last_row_id), code };
+}
+export async function updateStudent(id: number, name: string) {
+  name = name.trim().slice(0, 80);
+  if (!name) throw new Error('Add the student’s name.');
+  await DB().prepare('UPDATE students SET name = ? WHERE id = ?').bind(name, id).run();
 }
 export async function newCodeFor(id: number) {
   const code = await newStudentCode();
