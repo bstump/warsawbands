@@ -76,7 +76,7 @@ export function qrSvg(text: string, px = 86) {
   const n = q.getModuleCount(), quiet = 2, size = n + quiet * 2;
   let d = '';
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (q.isDark(y, x)) d += `M${x + quiet} ${y + quiet}h1v1h-1z`;
-  return `<svg width="${px}" height="${px}" viewBox="0 0 ${size} ${size}" role="img" aria-label="Ticket QR code" shape-rendering="crispEdges" style="display:block;background:#fff"><path d="${d}" fill="#111"/></svg>`;
+  return `<svg width="${px}" height="${px}" viewBox="0 0 ${size} ${size}" role="img" aria-label="Ticket QR code" shape-rendering="crispEdges" style="display:block;background:#fff"><path d="${d}" fill="#000"/></svg>`;
 }
 
 /* ---------- codes ---------- */

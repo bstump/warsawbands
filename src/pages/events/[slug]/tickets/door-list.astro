@@ -33,25 +33,25 @@ const when = `${fmtDow(e.date)}, ${fmtShort(e.date)}${e.time && !e.time_tbd ? ` 
 <html lang="en"><head><meta charset="utf-8"><title>Door list · {e.title}</title><meta name="robots" content="noindex">
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
-  @page { size: letter; margin: 40px 44px 44px; @bottom-left { content: 'Sorted by last name · every ticket number is listed once'; font: 10px Archivo, sans-serif; color: #555; } @bottom-right { content: 'Page ' counter(page) ' of ' counter(pages); font: 10px Archivo, sans-serif; color: #555; } }
+  @page { size: letter; margin: 40px 44px 44px; @bottom-left { content: 'Sorted by last name · every ticket number is listed once'; font: 10px Archivo, sans-serif; color: #000; } @bottom-right { content: 'Page ' counter(page) ' of ' counter(pages); font: 10px Archivo, sans-serif; color: #000; } }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 12px/1.4 Archivo, system-ui, sans-serif; color: #111; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .bar { position: sticky; top: 0; background: #111; color: #fbefc4; padding: 12px 20px; display: flex; gap: 14px; align-items: center; font-weight: 700; }
-  .bar button { font: 800 15px Archivo, sans-serif; padding: 10px 20px; border-radius: 999px; border: 2px solid #111; background: #e2571a; cursor: pointer; }
+  body { margin: 0; font: 12px/1.4 Archivo, system-ui, sans-serif; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .bar { position: sticky; top: 0; background: #000; color: #fbefc4; padding: 12px 20px; display: flex; gap: 14px; align-items: center; font-weight: 700; }
+  .bar button { font: 800 15px Archivo, sans-serif; padding: 10px 20px; border-radius: 999px; border: 2px solid #000; background: #e2571a; cursor: pointer; }
   .page { max-width: 8.5in; margin: 0 auto; padding: 40px 44px; background: #fff; }
-  .top { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 3px solid #111; padding-bottom: 10px; }
+  .top { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 3px solid #000; padding-bottom: 10px; }
   h1 { font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: 34px; line-height: 1; margin: 0; text-transform: uppercase; }
   .sub { font-weight: 700; margin-top: 4px; }
   .tot { text-align: right; font-weight: 700; line-height: 1.5; }
   table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-  th { border-bottom: 2px solid #111; text-align: left; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; padding: 5px 6px; }
+  th { border-bottom: 2px solid #000; text-align: left; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; padding: 5px 6px; }
   td { padding: 5px 6px; border-bottom: 1px solid #bbb; }
   tbody tr:nth-child(even) { background: #f4f4f4; }
   tr { break-inside: avoid; }
-  .box { display: inline-block; width: 13px; height: 13px; border: 1.5px solid #111; vertical-align: middle; text-align: center; font-size: 11px; line-height: 10px; font-weight: 800; }
-  .note { margin-top: 14px; border: 2px solid #111; padding: 10px 12px; font-size: 11px; line-height: 1.5; break-inside: avoid; }
+  .box { display: inline-block; width: 13px; height: 13px; border: 1.5px solid #000; vertical-align: middle; text-align: center; font-size: 11px; line-height: 10px; font-weight: 800; }
+  .note { margin-top: 14px; border: 2px solid #000; padding: 10px 12px; font-size: 11px; line-height: 1.5; break-inside: avoid; }
   h2 { font-family: Anton, Impact, sans-serif; font-weight: 400; font-size: 22px; text-transform: uppercase; margin: 22px 0 0; break-after: avoid; }
-  .foot { display: flex; justify-content: space-between; margin-top: 10px; font-size: 10px; color: #555; }
+  .foot { display: flex; justify-content: space-between; margin-top: 10px; font-size: 10px; color: #000; }
   @media print { .bar, .foot { display: none; } .page { padding: 0; max-width: none; } }
 </style></head>
 <body>

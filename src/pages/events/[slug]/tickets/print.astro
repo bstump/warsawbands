@@ -36,11 +36,11 @@ await markPrinted(blocks.map((b) => b.id));
 <style>
   @page { size: letter; margin: 0; }
   * { box-sizing: border-box; }
-  body { margin: 0; background: #ddd; font-family: Archivo, system-ui, sans-serif; color: #111; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .bar { position: sticky; top: 0; background: #111; color: #fbefc4; padding: 12px 20px; display: flex; gap: 14px; align-items: center; font-weight: 700; z-index: 2; }
-  .bar button { font: 800 15px Archivo, sans-serif; padding: 10px 20px; border-radius: 999px; border: 2px solid #111; background: #e2571a; cursor: pointer; }
+  body { margin: 0; background: #ddd; font-family: Archivo, system-ui, sans-serif; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .bar { position: sticky; top: 0; background: #000; color: #fbefc4; padding: 12px 20px; display: flex; gap: 14px; align-items: center; font-weight: 700; z-index: 2; }
+  .bar button { font: 800 15px Archivo, sans-serif; padding: 10px 20px; border-radius: 999px; border: 2px solid #000; background: #e2571a; cursor: pointer; }
   .sheet { width: 8.5in; height: 11in; background: #fff; margin: 20px auto; padding: .5in .75in; position: relative; break-after: page; overflow: hidden; }
-  .head { position: absolute; top: .2in; left: .75in; right: .75in; display: flex; justify-content: space-between; align-items: baseline; font-size: 10px; font-weight: 700; color: #444; }
+  .head { position: absolute; top: .2in; left: .75in; right: .75in; display: flex; justify-content: space-between; align-items: baseline; font-size: 10px; font-weight: 700; color: #000; }
   .grid { display: grid; grid-template-columns: 3.5in 3.5in; grid-auto-rows: 2in; }
   /* The perforations are the card edges, so nothing is drawn on them (a printer that shifts a little would show it).
      On screen a faint outline shows where the cards fall. */
@@ -56,12 +56,12 @@ await markPrinted(blocks.map((b) => b.id));
   .kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 10px; margin-top: 5px; font-size: 11px; font-weight: 800; }
   .kinds.many { margin-top: auto; }
   .kinds span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; }
-  .kinds i { width: 11px; height: 11px; flex: 0 0 11px; border: 1.5px solid #111; border-radius: 2px; font: normal 900 10px/9px Archivo, sans-serif; text-align: center; }
-  .r { width: 104px; margin: 12px 0; border-left: 2px dashed #111; padding: 0 8px 0 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+  .kinds i { width: 11px; height: 11px; flex: 0 0 11px; border: 1.5px solid #000; border-radius: 2px; font: normal 900 10px/9px Archivo, sans-serif; text-align: center; }
+  .r { width: 104px; margin: 12px 0; border-left: 2px dashed #000; padding: 0 8px 0 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
   .code { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; font-weight: 800; letter-spacing: .06em; }
   .no { font-size: 10px; font-weight: 700; }
-  .iss { font-size: 8px; color: #444; text-align: center; line-height: 1.2; }
-  .cut { position: absolute; bottom: .2in; left: .75in; right: .75in; font-size: 10px; color: #555; text-align: center; }
+  .iss { font-size: 8px; color: #000; text-align: center; line-height: 1.2; }
+  .cut { position: absolute; bottom: .2in; left: .75in; right: .75in; font-size: 10px; color: #000; text-align: center; }
   @media print { body { background: #fff; } .bar { display: none; } .sheet { margin: 0; } .t { outline: none; } }
 </style></head>
 <body>
