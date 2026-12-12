@@ -14,7 +14,7 @@
  */
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
-import { fulfillOrder, refundOrder, linkGbIds, studentByCode, nowSql } from '../../lib/tickets';
+import { fulfillOrder, refundOrder, linkGbIds, studentByCode, nowSql, listTypes, coverItems, parseItems } from '../../lib/tickets';
 import { sendTicketEmail } from '../../lib/ticket-mail';
 
 const DB = () => env.DB;
@@ -83,8 +83,8 @@ export const POST: APIRoute = async ({ request, url }) => {
   // One campaign can serve many events: look at every event that uses it.
   const code = String(tx.campaign_code ?? '').toLowerCase();
   const { results: evs } = code
-    ? await DB().prepare('SELECT id, tix_price FROM events WHERE lower(gb_code) = ?').bind(code).all<{ id: number; tix_price: number }>()
-    : { results: [] as { id: number; tix_price: number }[] };
+    ? await DB().prepare('SELECT id FROM events WHERE lower(gb_code) = ?').bind(code).all<{ id: number }>()
+    : { results: [] as { id: number }[] };
   if (!evs.length) return ok('not a ticket campaign');
   const evIds = evs.map((e) => e.id);
   const inEvents = `event_id IN (${evIds.map(() => '?').join(',')})`;
@@ -92,40 +92,45 @@ export const POST: APIRoute = async ({ request, url }) => {
   const email = String(tx.email ?? '').trim().toLowerCase();
   const paid = Math.round(Number(tx.amount ?? 0) * 100);
   const qty = ticketQty(tx);
-  type P = { id: number; event_id: number; qty: number; amount: number };
+  type P = { id: number; event_id: number; qty: number; amount: number; items: string };
   // 1. The order token GiveButter handed back in the UTM values (tokens are unique, so this also tells us the event).
   const token = utm(tx, 'content').toLowerCase();
   let order = /^[0-9a-f]{32}$/.test(token)
-    ? await DB().prepare(`SELECT id, event_id, qty, amount FROM ticket_orders WHERE ${inEvents} AND token = ? AND status = 'pending'`).bind(...evIds, token).first<P>()
+    ? await DB().prepare(`SELECT id, event_id, qty, amount, items FROM ticket_orders WHERE ${inEvents} AND token = ? AND status = 'pending'`).bind(...evIds, token).first<P>()
     : null;
   // 2. Otherwise the buyer's newest pending order with the same email (same number of tickets first, if GiveButter says).
   if (!order && email) {
-    const { results: pending } = await DB().prepare(`SELECT id, event_id, qty, amount FROM ticket_orders WHERE ${inEvents} AND status = 'pending' AND lower(email) = ? AND created_at >= datetime('now', '-3 days') ORDER BY id DESC`)
+    const { results: pending } = await DB().prepare(`SELECT id, event_id, qty, amount, items FROM ticket_orders WHERE ${inEvents} AND status = 'pending' AND lower(email) = ? AND created_at >= datetime('now', '-3 days') ORDER BY id DESC`)
       .bind(...evIds, email).all<P>();
     order = (qty ? pending.find((p) => p.qty === qty) : pending.find((p) => p.amount <= paid)) ?? pending[0] ?? null;
   }
   const ev = order ? evs.find((e) => e.id === order!.event_id)! : evs.length === 1 ? evs[0] : null;
   let orderId = order?.id;
   if (order) {
-    // Tickets the payment covers: what the money pays for, never more than ordered (nor more than GiveButter's ticket count, if any).
-    const covered = Math.min(order.qty, qty || order.qty, ev!.tix_price > 0 ? Math.floor(paid / ev!.tix_price) : order.qty);
-    if (!covered) return ok('payment too small for a ticket');
-    if (covered !== order.qty || (paid && paid !== order.amount)) {
-      await DB().prepare('UPDATE ticket_orders SET qty = ?, amount = ? WHERE id = ?').bind(covered, paid || covered * ev!.tix_price, order.id).run();
+    // Tickets the payment covers: what the money pays for (dearest first), never more than ordered (nor more than
+    // GiveButter's ticket count, if any). Paying less than the order total drops the tickets it doesn't cover.
+    const want = parseItems(order);
+    const items = coverItems(want, paid, qty);
+    const n = items.reduce((k, i) => k + i.q, 0);
+    if (want.length && !n) return ok('payment too small for a ticket');
+    if (want.length && (n !== order.qty || paid !== order.amount)) {
+      await DB().prepare('UPDATE ticket_orders SET qty = ?, amount = ?, items = ? WHERE id = ?').bind(n, paid, JSON.stringify(items), order.id).run();
     }
   }
   if (!orderId) {
     if (!qty) return ok('no tickets in this payment');
     // Bought straight on GiveButter with no order: only safe when the campaign belongs to one event.
     if (!ev) return ok('campaign is shared by several events; no order to match');
-    // Only as many tickets as the money covers ("ticket" items could be something else, like raffle tickets).
-    const n = Math.min(qty, ev.tix_price > 0 ? Math.floor(paid / ev.tix_price) : 0);
-    if (!n) return ok('payment doesn’t cover a ticket');
+    // Only as many tickets as the money covers ("ticket" items could be something else, like raffle tickets), of the
+    // event's first ticket type with a price (GiveButter doesn't say which kind).
+    const type = (await listTypes(ev.id)).find((t) => t.price > 0);
+    const n = type ? Math.min(qty, Math.floor(paid / type.price)) : 0;
+    if (!n || !type) return ok('payment doesn’t cover a ticket');
     const seller = sellerCode(tx);
     const st = seller ? await studentByCode(seller) : null;
     const name = `${tx.first_name ?? ''} ${tx.last_name ?? ''}`.trim() || email || 'GiveButter buyer';
-    const r = await DB().prepare('INSERT INTO ticket_orders (event_id, token, name, email, phone, qty, amount, seller_id, created_at) VALUES (?,?,?,?,?,?,?,?,?)')
-      .bind(ev.id, crypto.randomUUID().replace(/-/g, ''), name, email, String(tx.phone ?? ''), n, paid, st?.id ?? null, nowSql()).run();
+    const r = await DB().prepare('INSERT INTO ticket_orders (event_id, token, name, email, phone, qty, amount, seller_id, created_at, items) VALUES (?,?,?,?,?,?,?,?,?,?)')
+      .bind(ev.id, crypto.randomUUID().replace(/-/g, ''), name, email, String(tx.phone ?? ''), n, paid, st?.id ?? null, nowSql(), JSON.stringify([{ t: type.id, q: n, p: type.price }])).run();
     orderId = Number(r.meta.last_row_id);
   }
   const o = await fulfillOrder(orderId, tid);

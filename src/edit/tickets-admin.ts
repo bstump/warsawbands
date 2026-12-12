@@ -5,6 +5,8 @@ const root = document.querySelector<HTMLElement>('[data-tix]');
 if (root) init(root);
 
 type St = { id: number; name: string; code: string; info: string };
+type Ty = { id: number; name: string; price: number };
+const money = (c: number) => `$${(c / 100).toFixed(c % 100 ? 2 : 0)}`;
 const no4 = (n: number) => String(n).padStart(4, '0');
 const spaced = (c: string) => `${c.slice(0, 3)} ${c.slice(3)}`;
 const toast = (msg: string, bad = false) => {
@@ -17,6 +19,7 @@ const toast = (msg: string, bad = false) => {
 function init(root: HTMLElement) {
   const eventId = Number(root.dataset.tix);
   const students: St[] = JSON.parse(root.dataset.students || '[]');
+  let types: Ty[] = JSON.parse(root.dataset.types || '[]');
   const reload = () => { location.hash = 'tickets'; location.reload(); };
   const save = async (patch: Record<string, unknown>, again = false) => {
     try { await api('tix-settings', { event: eventId, ...patch }); toast('Saved'); if (again) reload(); return true; }
@@ -32,17 +35,92 @@ function init(root: HTMLElement) {
   root.querySelectorAll<HTMLInputElement>('input[data-set]').forEach((el) => el.addEventListener('change', async () => {
     const k = el.dataset.set!;
     let v: unknown = el.value.trim();
-    if (k === 'tix_price') {
-      const n = Number(String(v).replace(/[$,\s]/g, ''));
-      if (!Number.isFinite(n) || n < 0) { toast('Use a price like 12.00.', true); return; }
-      v = Math.round(n * 100); el.value = `$${n.toFixed(2)}`;
-    }
     if (k === 'tix_limit') v = String(v).replace(/\D/g, '') || null;
     const err = el.parentElement?.querySelector<HTMLElement>('[data-err]');
-    const done = await save({ [k]: v }, ['tix_price', 'tix_limit', 'gb_url', 'tix_close'].includes(k));
+    const done = await save({ [k]: v }, ['tix_limit', 'gb_url', 'tix_close'].includes(k));
     el.toggleAttribute('aria-invalid', !done);
     if (err) { err.hidden = done; err.textContent = done ? '' : 'Not saved. Check the link and try again.'; }
   }));
+
+  /* ticket types: every change saves the whole list (in order) */
+  const list = root.querySelector<HTMLElement>('[data-types-list]');
+  const addBtn = root.querySelector<HTMLButtonElement>('[data-add-type]');
+  if (list) {
+    const rowsOf = () => [...list.querySelectorAll<HTMLElement>('.tx-type-row:not(.head)')];
+    const cents = (s: string) => { const n = Number(s.replace(/[$,\s]/g, '')); return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : NaN; };
+    const sync = () => {
+      const rows = rowsOf();
+      rows.forEach((r) => (r.querySelector<HTMLButtonElement>('[data-remove]')!.disabled = rows.length < 2));
+      if (addBtn) addBtn.hidden = rows.length >= Number(addBtn.dataset.max || 6);
+    };
+    let saving: Promise<unknown> = Promise.resolve();
+    const saveTypes = (reloadAfter = false) => (saving = saving.then(async () => {
+      const rows = rowsOf();
+      let bad = false;
+      const out = rows.map((r) => {
+        const f = (k: string) => r.querySelector<HTMLInputElement>(`[data-f=${k}]`)!;
+        const price = cents(f('price').value);
+        f('price').toggleAttribute('aria-invalid', Number.isNaN(price));
+        f('name').toggleAttribute('aria-invalid', !f('name').value.trim());
+        if (Number.isNaN(price) || !f('name').value.trim()) bad = true;
+        else f('price').value = `$${(price / 100).toFixed(2)}`;
+        return { id: Number(r.dataset.type) || null, name: f('name').value, note: f('note').value, price };
+      });
+      if (bad) { toast('Give each ticket type a name and a price like 12.00.', true); return; }
+      try {
+        const r = await api<{ types: (Ty & { note: string })[] }>('tix-types', { event: eventId, types: out });
+        r.types.forEach((t, i) => { if (rows[i]) rows[i].dataset.type = String(t.id); });
+        types = r.types; toast('Saved');
+        if (reloadAfter) reload();
+      } catch (e) { toast((e as Error).message, true); }
+    }));
+    const wire = (r: HTMLElement) => {
+      r.querySelectorAll<HTMLInputElement>('input').forEach((i) => i.addEventListener('change', () => saveTypes()));
+      r.querySelector('[data-remove]')!.addEventListener('click', () => {
+        const name = r.querySelector<HTMLInputElement>('[data-f=name]')!.value.trim() || 'this type';
+        const sold = Number(r.querySelector('.sold')?.textContent || 0);
+        if (!confirm(sold ? `Remove ${name}? The ${sold} sold stay ${name} tickets; it just can’t be picked any more.` : `Remove ${name}?`)) return;
+        r.remove(); sync(); saveTypes(sold > 0);
+      });
+      const grip = r.querySelector<HTMLButtonElement>('[data-grip]')!;
+      // Drag with a mouse or finger; arrow keys move it too.
+      grip.addEventListener('pointerdown', (e) => {
+        e.preventDefault(); r.classList.add('dragging');
+        const order = rowsOf().map((x) => x.dataset.type).join();
+        // Listen on the window: moving the row in the page would drop a pointer capture on the grip.
+        const move = (ev: PointerEvent) => {
+          const rows = rowsOf(), i = rows.indexOf(r);
+          const prev = rows[i - 1], next = rows[i + 1];
+          if (prev && ev.clientY < prev.getBoundingClientRect().top + prev.offsetHeight / 2) prev.before(r);
+          else if (next && ev.clientY > next.getBoundingClientRect().top + next.offsetHeight / 2) next.after(r);
+        };
+        const up = () => {
+          removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up);
+          r.classList.remove('dragging');
+          if (rowsOf().map((x) => x.dataset.type).join() !== order) saveTypes();
+        };
+        addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+      });
+      grip.addEventListener('keydown', (e) => {
+        const rows = rowsOf(), i = rows.indexOf(r);
+        if (e.key === 'ArrowUp' && i > 0) rows[i - 1].before(r);
+        else if (e.key === 'ArrowDown' && i < rows.length - 1) rows[i + 1].after(r);
+        else return;
+        e.preventDefault(); grip.focus(); saveTypes();
+      });
+    };
+    rowsOf().forEach(wire); sync();
+    addBtn?.addEventListener('click', () => {
+      const r = rowsOf()[0].cloneNode(true) as HTMLElement;
+      delete r.dataset.type;
+      r.querySelectorAll<HTMLInputElement>('input').forEach((i) => { i.value = ''; i.removeAttribute('aria-invalid'); });
+      r.querySelector<HTMLInputElement>('[data-f=price]')!.placeholder = '$0.00';
+      r.querySelector('.sold')!.textContent = '0';
+      r.querySelector('[data-remove]')!.setAttribute('aria-label', 'Remove this type');
+      list.append(r); wire(r); sync();
+      r.querySelector<HTMLInputElement>('[data-f=name]')!.focus();
+    });
+  }
 
   /* tabs + search */
   const tabs = [...root.querySelectorAll<HTMLButtonElement>('[data-tab]')];
@@ -141,7 +219,8 @@ function init(root: HTMLElement) {
     const next = Number(root.dataset.next || 1);
     const d = dialog(`
       <div class="tx-dlg-head"><span class="tx-display">Make ticket blocks</span><button type="button" class="tx-x" data-close aria-label="Close">×</button></div>
-      <p class="tx-sub">${esc(root.dataset.title)} · ${esc(new Date(root.dataset.date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }))} · $${(Number(root.dataset.price) / 100).toFixed(Number(root.dataset.price) % 100 ? 2 : 0)} a ticket</p>
+      <p class="tx-sub">${esc(root.dataset.title)} · ${esc(new Date(root.dataset.date + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }))}${types.length === 1 ? ` · ${money(types[0].price)} a ticket` : ''}</p>
+      ${types.length > 1 ? `<div class="tx-info">Blocks aren’t one type. Students can sell any mix of ${types.map((t) => `<strong>${esc(t.name)} (${money(t.price)})</strong>`).join(', ').replace(/, ([^,]*)$/, ' and $1')}; each ticket gets its type when the sale is recorded.</div>` : ''}
       <div style="margin-top:22px;font-size:13px;font-weight:800" id="tx-st-l">Students</div>
       <div class="tx-chips" data-students><input aria-labelledby="tx-st-l" autocomplete="off"></div>
       <div style="font-size:12px;color:#5a4b3c;margin-top:6px">Each student gets their own block. A student can have more than one block per event.</div>
@@ -170,7 +249,7 @@ function init(root: HTMLElement) {
       const issued = Number(tabs.find((t) => t.dataset.tab === 'all')?.textContent?.replace(/\D/g, '') || 0);
       const left = limit ? Number(limit) - issued - count * n : null;
       prev.innerHTML = `<strong style="font-size:16px">Makes ${count} ${count === 1 ? 'block' : 'blocks'} · ${count * n} tickets</strong><ul>${items}</ul>`
-        + (left === null ? '' : `<div style="font-size:13px;color:${left < 0 ? '#9b1c1c' : '#5a4b3c'};margin-top:8px;${left < 0 ? 'font-weight:700' : ''}">${left < 0 ? `That’s ${-left} more than the ${limit} tickets set for this event.` : `Leaves ${left} of the ${limit} tickets for online sales and more blocks.`}</div>`);
+        + (left === null ? '' : `<div style="font-size:13px;color:${left < 0 ? '#9b1c1c' : '#5a4b3c'};margin-top:8px;${left < 0 ? 'font-weight:700' : ''}">${left < 0 ? `That’s ${-left} more than the ${limit} tickets set for this event.` : `Leaves ${left} of the ${limit} tickets${types.length > 1 ? ' (all types)' : ''} for online sales and more blocks.`}</div>`);
     };
     chosen = picker(d.querySelector<HTMLElement>('[data-students]')!, true, () => update());
     per.addEventListener('input', update); start.addEventListener('input', update);
@@ -201,19 +280,24 @@ function init(root: HTMLElement) {
   }
 
   root.querySelectorAll<HTMLButtonElement>('[data-sales]').forEach((b) => b.addEventListener('click', async () => {
-    let data: { block: { letter: string; student: string | null; first_no: number; last_no: number }; tickets: { id: number; no: number; buyer_name: string; buyer_contact: string; paid_by: string | null; sold_at: string | null; void: number; checked_in_at: string | null }[] };
+    let data: { block: { letter: string; student: string | null; first_no: number; last_no: number }; tickets: { id: number; no: number; buyer_name: string; buyer_contact: string; paid_by: string | null; sold_at: string | null; void: number; checked_in_at: string | null; type_id: number | null; type_name: string | null }[] };
     try { data = await api('tix-block', { block: Number(b.dataset.sales) }); } catch (e) { toast((e as Error).message, true); return; }
+    const several = types.length > 1;
+    // Types removed since a ticket was sold still show for that ticket.
+    const typeOpts = (t: { type_id: number | null; type_name: string | null }) => [...types, ...(t.type_id && !types.some((y) => y.id === t.type_id) ? [{ id: t.type_id, name: t.type_name ?? 'Removed type', price: 0 }] : [])]
+      .map((y) => `<option value="${y.id}" ${y.id === t.type_id ? 'selected' : ''}>${esc(y.name)}</option>`).join('');
     const rows = data.tickets.map((t) => `<tr data-id="${t.id}" ${t.void ? 'style="opacity:.5"' : ''}>
       <td class="num">${no4(t.no)}</td>
       <td style="text-align:center"><input type="checkbox" data-sold aria-label="Ticket ${no4(t.no)} sold" ${t.sold_at ? 'checked' : ''} ${t.void || t.checked_in_at ? 'disabled' : ''} style="width:20px;height:20px;accent-color:#111"></td>
       <td><input data-name value="${esc(t.buyer_name)}" placeholder="Buyer’s name" aria-label="Ticket ${no4(t.no)} buyer" ${t.void ? 'disabled' : ''}></td>
       <td><input data-contact value="${esc(t.buyer_contact)}" placeholder="Phone or email" aria-label="Ticket ${no4(t.no)} phone or email" ${t.void ? 'disabled' : ''}></td>
+      ${several ? `<td><select data-type aria-label="Ticket ${no4(t.no)} type" ${t.void ? 'disabled' : ''}><option value="">—</option>${typeOpts(t)}</select></td>` : ''}
       <td><select data-paid aria-label="Ticket ${no4(t.no)} paid by" ${t.void ? 'disabled' : ''}><option value="cash">Cash</option><option value="check" ${t.paid_by === 'check' ? 'selected' : ''}>Check</option></select></td>
       <td style="font-size:13px">${t.void ? 'Void' : t.checked_in_at ? 'Checked in' : ''}</td></tr>`).join('');
     const d = dialog(`
       <div class="tx-dlg-head"><span class="tx-display">Block ${esc(data.block.letter)} sales</span><button type="button" class="tx-x" data-close aria-label="Close">×</button></div>
       <p class="tx-sub">${esc(data.block.student ?? 'No student')} · #${no4(data.block.first_no)}–${no4(data.block.last_no)}. Tick each ticket that’s sold and add who bought it. Tickets bought together can share a name.</p>
-      <div style="margin-top:18px;max-height:min(56vh,560px);overflow:auto;border-radius:14px"><table class="tx-table"><thead><tr><th>No.</th><th>Sold</th><th>Buyer</th><th>Phone / email</th><th>Paid</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+      <div style="margin-top:18px;max-height:min(56vh,560px);overflow:auto;border-radius:14px"><table class="tx-table"><thead><tr><th>No.</th><th>Sold</th><th>Buyer</th><th>Phone / email</th>${several ? '<th>Type</th>' : ''}<th>Paid</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
       <div class="tx-dlg-acts"><button type="button" class="tx-btn ghost" data-close>Cancel</button><button type="button" class="tx-btn orange" data-go>Save sales</button></div>`, true);
     d.querySelectorAll<HTMLInputElement>('[data-name]').forEach((inp) => inp.addEventListener('input', () => {
       const cb = inp.closest('tr')!.querySelector<HTMLInputElement>('[data-sold]')!; if (inp.value.trim() && !cb.disabled) cb.checked = true;
@@ -222,7 +306,10 @@ function init(root: HTMLElement) {
       const rows = [...d.querySelectorAll<HTMLElement>('tbody tr')].filter((tr) => !tr.querySelector<HTMLInputElement>('[data-name]')!.disabled).map((tr) => ({
         id: Number(tr.dataset.id), sold: tr.querySelector<HTMLInputElement>('[data-sold]')!.checked,
         name: tr.querySelector<HTMLInputElement>('[data-name]')!.value, contact: tr.querySelector<HTMLInputElement>('[data-contact]')!.value, paid_by: tr.querySelector<HTMLSelectElement>('[data-paid]')!.value,
+        type_id: Number(tr.querySelector<HTMLSelectElement>('[data-type]')?.value) || null,
       }));
+      const untyped = several ? rows.filter((r) => r.sold && !r.type_id).length : 0;
+      if (untyped) { toast(`Pick the type for ${untyped === 1 ? 'the ticket' : `the ${untyped} tickets`} marked sold.`, true); return; }
       try { await api('tix-block-sales', { block: Number(b.dataset.sales), rows }); d.close(); reload(); } catch (e) { toast((e as Error).message, true); }
     });
   }));

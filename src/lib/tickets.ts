@@ -4,6 +4,8 @@
  * - Students (6-digit seller code, no account) record who bought their paper tickets at /sell.
  * - Online buyers fill in our checkout, pay on GiveButter; GiveButter's webhook marks the order paid.
  * - The door scanner checks tickets in (and keeps a copy of the list for when the internet is down).
+ * - Each event has ticket types (Adult, Child, …) with their own prices. Paper tickets get their type when the sale is
+ *   recorded; online tickets get it from the order. A ticket keeps the price it sold for.
  */
 import { env } from 'cloudflare:workers';
 import qrcode from 'qrcode-generator';
@@ -22,10 +24,14 @@ export interface Block { id: number; event_id: number; letter: string; student_i
 export interface Ticket {
   id: number; event_id: number; no: number; code: string; block_id: number | null; order_id: number | null; seller_id: number | null;
   buyer_name: string; buyer_contact: string; paid_by: string | null; sold_at: string | null; issued_at: string; checked_in_at: string | null; void: number;
+  type_id: number | null; price: number | null;
 }
+export interface TicketType { id: number; event_id: number; name: string; note: string; price: number; sort: number; active: number }
+/** An order's tickets by type: t = type id, q = how many, p = cents each. */
+export type Item = { t: number; q: number; p: number };
 export interface Order {
   id: number; event_id: number; token: string; name: string; email: string; phone: string; qty: number; amount: number;
-  seller_id: number | null; status: 'pending' | 'paid' | 'refunded'; gb_tid: string | null; created_at: string; paid_at: string | null; refunded: number;
+  seller_id: number | null; status: 'pending' | 'paid' | 'refunded'; gb_tid: string | null; created_at: string; paid_at: string | null; refunded: number; items: string;
 }
 
 /* ---------- formatting ---------- */
@@ -99,7 +105,7 @@ export async function getTicketEvent(id: number) {
 export async function getTicketEventBySlug(slug: string) {
   return DB().prepare('SELECT * FROM events WHERE slug = ?').bind(slug).first<TicketEvent>();
 }
-export interface TicketSettings { tix_on: boolean; tix_price: number; tix_limit: number | null; tix_online: boolean; tix_close: string | null; tix_name: string; tix_note: string; gb_url: string }
+export interface TicketSettings { tix_on: boolean; tix_limit: number | null; tix_online: boolean; tix_close: string | null; tix_note: string; gb_url: string }
 /** "givebutter.com/fishfry27", "http://www.givebutter.com/fishfry27?x=1" → "https://givebutter.com/fishfry27". */
 export function cleanGbUrl(raw: string | null) {
   const t = String(raw ?? '').trim();
@@ -117,7 +123,7 @@ export async function onlineNote(e: TicketEvent) {
   if (st.open) return { open: true, text: 'Online sales are open: visitors see the Buy tickets box on this page.' };
   const why = !e.tix_online ? 'Sell online is off.'
     : !e.gb_url ? 'Add the GiveButter campaign link below to open online sales.'
-    : !(e.tix_price > 0) ? 'Set a price to open online sales.'
+    : !st.types.some((t) => t.price > 0) ? 'Give a ticket type a price to open online sales.'
     : st.soldOut ? 'All tickets are taken, so online sales are closed.'
     : st.closed ? 'The online sales close time has passed.' : 'Online sales are closed.';
   return { open: false, text: `The Buy tickets box isn’t showing: ${why}` };
@@ -127,23 +133,91 @@ export async function saveTicketSettings(eventId: number, s: Partial<TicketSetti
   if (!cur) throw new Error('Event not found.');
   const v = {
     tix_on: s.tix_on === undefined ? cur.tix_on : s.tix_on ? 1 : 0,
-    tix_price: s.tix_price === undefined ? cur.tix_price : Math.max(0, Math.round(Number(s.tix_price))),
     tix_limit: s.tix_limit === undefined ? cur.tix_limit : s.tix_limit ? Math.max(1, Math.round(Number(s.tix_limit))) : null,
     tix_online: s.tix_online === undefined ? cur.tix_online : s.tix_online ? 1 : 0,
     tix_close: s.tix_close === undefined ? cur.tix_close : s.tix_close || null,
-    tix_name: s.tix_name === undefined ? cur.tix_name : String(s.tix_name).trim().slice(0, 80) || null,
     tix_note: s.tix_note === undefined ? cur.tix_note : String(s.tix_note).trim().slice(0, 120) || null,
     gb_url: s.gb_url === undefined ? cur.gb_url : String(s.gb_url).trim() || null,
   };
-  if (Number.isNaN(v.tix_price)) throw new Error('Use a price like 12.00.');
   if (s.gb_url !== undefined) v.gb_url = cleanGbUrl(v.gb_url);
   const gb_code = v.gb_url ? (new URL(v.gb_url).pathname.replace(/\/+$/, '').split('/').pop() || null) : null;
   if (v.tix_limit !== null) {
     const used = await issuedCount(eventId);
     if (v.tix_limit < used) throw new Error(`${used} tickets are already made, so the limit can’t be lower than that.`);
   }
-  await DB().prepare(`UPDATE events SET tix_on=?, tix_price=?, tix_limit=?, tix_online=?, tix_close=?, tix_name=?, tix_note=?, gb_url=?, gb_code=? WHERE id=?`)
-    .bind(v.tix_on, v.tix_price, v.tix_limit, v.tix_online, v.tix_close, v.tix_name, v.tix_note, v.gb_url, gb_code, eventId).run();
+  await DB().prepare(`UPDATE events SET tix_on=?, tix_limit=?, tix_online=?, tix_close=?, tix_note=?, gb_url=?, gb_code=? WHERE id=?`)
+    .bind(v.tix_on, v.tix_limit, v.tix_online, v.tix_close, v.tix_note, v.gb_url, gb_code, eventId).run();
+  // Turning tickets on for the first time starts the event with one type to fill in.
+  if (v.tix_on && !(await listTypes(eventId, true)).length) {
+    await DB().prepare("INSERT INTO ticket_types (event_id, name, price) VALUES (?, 'General admission', 0)").bind(eventId).run();
+  }
+}
+
+/* ---------- ticket types ---------- */
+export const MAX_TYPES = 6;
+/** The event's ticket types in order (removed ones too with `all`, for old tickets). */
+export async function listTypes(eventId: number, all = false) {
+  const { results } = await DB().prepare(`SELECT * FROM ticket_types WHERE event_id = ? ${all ? '' : 'AND active = 1'} ORDER BY sort, id`).bind(eventId).all<TicketType>();
+  return results;
+}
+/** "$12" or "$12 · Ages 5–12" */
+export const typeLine = (t: TicketType) => `${money(t.price)}${t.note ? ` · ${t.note}` : ''}`;
+/** "2 Adult · 1 Child" from type names in ticket order (or "" when every ticket is the same, unnamed or one type). */
+export function mix(names: (string | null | undefined)[], always = false) {
+  const m = new Map<string, number>();
+  for (const n of names) if (n) m.set(n, (m.get(n) ?? 0) + 1);
+  if (!always && m.size < 2) return '';
+  return [...m].map(([n, q]) => `${q} ${n}`).join(' · ');
+}
+/** Save the whole list of types from the editor (in order). Types left out are deleted, or hidden if tickets use them. */
+export async function saveTypes(eventId: number, rows: { id?: number | null; name: string; note?: string; price: number }[]) {
+  if (!rows.length) throw new Error('Keep at least one ticket type.');
+  if (rows.length > MAX_TYPES) throw new Error(`Up to ${MAX_TYPES} ticket types fit on a printed ticket.`);
+  const clean = rows.map((r) => {
+    const name = String(r.name ?? '').trim().slice(0, 40), note = String(r.note ?? '').trim().slice(0, 60);
+    const price = Math.round(Number(r.price));
+    if (!name) throw new Error('Give each ticket type a name.');
+    if (!Number.isFinite(price) || price < 0 || price > 100000) throw new Error(`Use a price like 12.00 for ${name}.`);
+    return { id: r.id ? Number(r.id) : null, name, note, price };
+  });
+  const lower = clean.map((r) => r.name.toLowerCase());
+  if (new Set(lower).size !== lower.length) throw new Error('Two ticket types have the same name.');
+  const have = await listTypes(eventId, true);
+  const stmts = [];
+  for (const [i, r] of clean.entries()) {
+    if (r.id && have.some((h) => h.id === r.id)) stmts.push(DB().prepare('UPDATE ticket_types SET name = ?, note = ?, price = ?, sort = ?, active = 1 WHERE id = ? AND event_id = ?').bind(r.name, r.note, r.price, i, r.id, eventId));
+    else stmts.push(DB().prepare('INSERT INTO ticket_types (event_id, name, note, price, sort) VALUES (?,?,?,?,?)').bind(eventId, r.name, r.note, r.price, i));
+  }
+  for (const h of have.filter((h) => h.active && !clean.some((r) => r.id === h.id))) {
+    const used = await DB().prepare(`SELECT 1 FROM tickets WHERE type_id = ?1 UNION SELECT 1 FROM ticket_orders o, json_each(o.items) j
+      WHERE o.event_id = ?2 AND json_extract(j.value, '$.t') = ?1 LIMIT 1`).bind(h.id, eventId).first();
+    stmts.push(used ? DB().prepare('UPDATE ticket_types SET active = 0 WHERE id = ?').bind(h.id) : DB().prepare('DELETE FROM ticket_types WHERE id = ?').bind(h.id));
+  }
+  await DB().batch(stmts);
+  return listTypes(eventId);
+}
+/** Which kinds a sale of `count` tickets is: one type → all of it; several → the counts picked must add up. */
+function kindsFor(types: TicketType[], count: number, kinds?: Record<string, number>) {
+  if (!types.length) throw new Error('This event has no ticket types yet.');
+  if (types.length === 1) return Array<TicketType>(count).fill(types[0]);
+  const out: TicketType[] = [];
+  for (const t of types) { const q = Math.max(0, Math.round(Number(kinds?.[t.id] ?? 0))); for (let i = 0; i < q; i++) out.push(t); }
+  if (out.length !== count) throw new Error(`Pick which kind each ticket is: ${out.length} of ${count} picked.`);
+  return out;
+}
+export const parseItems = (o: Pick<Order, 'items'>) => { try { return (JSON.parse(o.items || '[]') as Item[]).filter((i) => i.q > 0); } catch { return []; } };
+/** The tickets a payment covers, dearest first: never more than ordered, nor than `maxQty` (GiveButter's count, if any). */
+export function coverItems(items: Item[], paid: number, maxQty = 0) {
+  const each = items.flatMap((i) => Array<Item>(i.q).fill({ ...i, q: 1 })).sort((a, b) => b.p - a.p);
+  const keep: Item[] = []; let sum = 0;
+  for (const it of each) {
+    if (maxQty && keep.length >= maxQty) break;
+    if (sum + it.p > paid) continue;
+    sum += it.p; keep.push(it);
+  }
+  const out: Item[] = [];
+  for (const it of keep) { const o = out.find((x) => x.t === it.t && x.p === it.p); if (o) o.q++; else out.push({ ...it }); }
+  return out;
 }
 
 /** Online sales are open: selling on, online on, GiveButter linked, before the close time, tickets left. */
@@ -151,8 +225,10 @@ export async function onlineStatus(e: TicketEvent) {
   const left = e.tix_limit ? Math.max(0, e.tix_limit - (await issuedCount(e.id))) : null;
   const localNow = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Indiana/Indianapolis', dateStyle: 'short', timeStyle: 'short' }).format(new Date()).replace(' ', 'T');
   const closed = !!e.tix_close && localNow >= e.tix_close;
-  const open = !!e.tix_on && !!e.tix_online && !!e.gb_url && !closed && left !== 0 && e.tix_price > 0;
-  return { open, left, closed, soldOut: left === 0 };
+  const types = await listTypes(e.id);
+  const priced = types.filter((t) => t.price > 0); // GiveButter can't take $0, so free types are paper-only
+  const open = !!e.tix_on && !!e.tix_online && !!e.gb_url && !closed && left !== 0 && priced.length > 0;
+  return { open, left, closed, soldOut: left === 0, types, priced };
 }
 
 export async function issuedCount(eventId: number) {
@@ -164,12 +240,12 @@ async function nextNo(eventId: number) {
 const LETTERS = (i: number) => { let s = ''; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
 
 /** Insert `count` tickets numbered from `first`, with fresh unique codes. */
-async function insertTickets(eventId: number, first: number, count: number, fields: { block_id?: number | null; order_id?: number | null; seller_id?: number | null; buyer_name?: string; buyer_contact?: string; paid_by?: string | null; sold_at?: string | null }) {
+async function insertTickets(eventId: number, first: number, count: number, fields: { block_id?: number | null; order_id?: number | null; seller_id?: number | null; buyer_name?: string; buyer_contact?: string; paid_by?: string | null; sold_at?: string | null; type_id?: number | null; price?: number | null }) {
   const issued = nowSql();
   const stmts = [];
   for (let i = 0; i < count; i++) {
-    stmts.push(DB().prepare(`INSERT INTO tickets (event_id, no, code, block_id, order_id, seller_id, buyer_name, buyer_contact, paid_by, sold_at, issued_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)`)
-      .bind(eventId, first + i, randomCode(), fields.block_id ?? null, fields.order_id ?? null, fields.seller_id ?? null, fields.buyer_name ?? '', fields.buyer_contact ?? '', fields.paid_by ?? null, fields.sold_at ?? null, issued));
+    stmts.push(DB().prepare(`INSERT INTO tickets (event_id, no, code, block_id, order_id, seller_id, buyer_name, buyer_contact, paid_by, sold_at, issued_at, type_id, price) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .bind(eventId, first + i, randomCode(), fields.block_id ?? null, fields.order_id ?? null, fields.seller_id ?? null, fields.buyer_name ?? '', fields.buyer_contact ?? '', fields.paid_by ?? null, fields.sold_at ?? null, issued, fields.type_id ?? null, fields.price ?? null));
   }
   for (let i = 0; i < stmts.length; i += 50) await DB().batch(stmts.slice(i, i + 50));
 }
@@ -219,7 +295,7 @@ export async function markPrinted(blockIds: number[]) {
 }
 
 /** Record who bought paper tickets (by number). Only tickets in `allowedBlocks` when given (students). */
-export async function recordSale(eventId: number, nos: number[], buyer: { name: string; contact: string; paid_by: string }, allowedSeller?: number) {
+export async function recordSale(eventId: number, nos: number[], buyer: { name: string; contact: string; paid_by: string; kinds?: Record<string, number> }, allowedSeller?: number) {
   const name = buyer.name.trim().slice(0, 120), contact = buyer.contact.trim().slice(0, 120);
   if (!nos.length) throw new Error('Type the ticket numbers.');
   if (!name) throw new Error('Add the buyer’s name.');
@@ -232,15 +308,25 @@ export async function recordSale(eventId: number, nos: number[], buyer: { name: 
     if (r.order_id) throw new Error(`Ticket ${no4(r.no)} was sold online.`);
     if (allowedSeller !== undefined && r.seller_id !== allowedSeller) throw new Error(`Ticket ${no4(r.no)} isn’t in your blocks.`);
   }
+  const kinds = kindsFor(await listTypes(eventId), rows.length, buyer.kinds);
   const t = nowSql();
-  await DB().batch(rows.map((r) => DB().prepare('UPDATE tickets SET buyer_name = ?, buyer_contact = ?, paid_by = ?, sold_at = COALESCE(sold_at, ?) WHERE id = ?').bind(name, contact, paid, t, r.id)));
+  rows.sort((a, b) => a.no - b.no);
+  await DB().batch(rows.map((r, i) => DB().prepare('UPDATE tickets SET buyer_name = ?, buyer_contact = ?, paid_by = ?, sold_at = COALESCE(sold_at, ?), type_id = ?, price = ? WHERE id = ?')
+    .bind(name, contact, paid, t, kinds[i].id, kinds[i].price, r.id)));
+  return mix(kinds.map((k) => k.name), true);
 }
 /** Editors' block sales list: set or clear each ticket's buyer. */
-export async function saveBlockSales(blockId: number, rows: { id: number; name: string; contact: string; paid_by: string; sold: boolean }[]) {
+export async function saveBlockSales(blockId: number, rows: { id: number; name: string; contact: string; paid_by: string; sold: boolean; type_id?: number | null }[]) {
+  const b = await DB().prepare('SELECT event_id FROM ticket_blocks WHERE id = ?').bind(blockId).first<{ event_id: number }>();
+  if (!b) throw new Error('That block is gone.');
+  const types = await listTypes(b.event_id, true), live = types.filter((x) => x.active);
   const t = nowSql();
-  await DB().batch(rows.map((r) => r.sold || r.name.trim()
-    ? DB().prepare('UPDATE tickets SET buyer_name = ?, buyer_contact = ?, paid_by = ?, sold_at = COALESCE(sold_at, ?) WHERE id = ? AND block_id = ?').bind(r.name.trim().slice(0, 120), r.contact.trim().slice(0, 120), ['cash', 'check', 'card'].includes(r.paid_by) ? r.paid_by : 'cash', t, r.id, blockId)
-    : DB().prepare("UPDATE tickets SET buyer_name = '', buyer_contact = '', paid_by = NULL, sold_at = NULL WHERE id = ? AND block_id = ? AND checked_in_at IS NULL").bind(r.id, blockId)));
+  await DB().batch(rows.map((r) => {
+    if (!(r.sold || r.name.trim())) return DB().prepare("UPDATE tickets SET buyer_name = '', buyer_contact = '', paid_by = NULL, sold_at = NULL, type_id = NULL, price = NULL WHERE id = ? AND block_id = ? AND checked_in_at IS NULL").bind(r.id, blockId);
+    const ty = types.find((x) => x.id === Number(r.type_id)) ?? (live.length === 1 ? live[0] : null);
+    return DB().prepare('UPDATE tickets SET buyer_name = ?, buyer_contact = ?, paid_by = ?, sold_at = COALESCE(sold_at, ?), type_id = COALESCE(?, type_id), price = CASE WHEN ? IS NULL THEN price WHEN type_id IS ? THEN COALESCE(price, ?) ELSE ? END WHERE id = ? AND block_id = ?')
+      .bind(r.name.trim().slice(0, 120), r.contact.trim().slice(0, 120), ['cash', 'check', 'card'].includes(r.paid_by) ? r.paid_by : 'cash', t, ty?.id ?? null, ty?.id ?? null, ty?.id ?? null, ty?.price ?? null, ty?.price ?? null, r.id, blockId);
+  }));
 }
 async function ticketsByNo(eventId: number, nos: number[]) {
   if (!nos.length) return [];
@@ -329,22 +415,29 @@ export async function studentFromCookie(v: string | undefined) {
 }
 
 /* ---------- online orders (GiveButter) ---------- */
-export async function createOrder(eventId: number, o: { name: string; email: string; phone: string; qty: number; seller?: string }) {
+/** The ticket counts from a form or link: q<type id>=<count>, only types sold online. */
+export function pickQty(get: (k: string) => string | null, priced: TicketType[]) {
+  const out: Record<number, number> = {};
+  for (const t of priced) out[t.id] = Math.max(0, Math.min(20, Math.round(Number(get(`q${t.id}`)) || 0)));
+  return out;
+}
+export async function createOrder(eventId: number, o: { name: string; email: string; phone: string; qty: Record<number, number>; seller?: string }) {
   const e = await getTicketEvent(eventId);
   if (!e) throw new Error('Event not found.');
   const st = await onlineStatus(e);
   if (!st.open) throw new Error(st.soldOut ? 'Sorry, this event is sold out.' : 'Online ticket sales are closed for this event.');
   const name = o.name.trim().slice(0, 120), email = o.email.trim().toLowerCase().slice(0, 160), phone = o.phone.trim().slice(0, 40);
-  const qty = Math.round(Number(o.qty));
+  const items: Item[] = st.priced.map((t) => ({ t: t.id, q: Math.max(0, Math.round(Number(o.qty[t.id] ?? 0))), p: t.price })).filter((i) => i.q > 0);
+  const qty = items.reduce((n, i) => n + i.q, 0), amount = items.reduce((n, i) => n + i.q * i.p, 0);
   if (!name) throw new Error('Add your name.');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Check your email address. Your tickets are sent there.');
   if (!(qty >= 1 && qty <= 20)) throw new Error('Pick 1 to 20 tickets.');
   if (st.left !== null && qty > st.left) throw new Error(`Only ${st.left} tickets are left.`);
   const seller = o.seller ? await studentByCode(o.seller) : null;
   const token = crypto.randomUUID().replace(/-/g, '');
-  await DB().prepare('INSERT INTO ticket_orders (event_id, token, name, email, phone, qty, amount, seller_id) VALUES (?,?,?,?,?,?,?,?)')
-    .bind(eventId, token, name, email, phone, qty, qty * e.tix_price, seller?.id ?? null).run();
-  return { token, gbUrl: payUrl(e.gb_url!, token, qty * e.tix_price) };
+  await DB().prepare('INSERT INTO ticket_orders (event_id, token, name, email, phone, qty, amount, seller_id, items) VALUES (?,?,?,?,?,?,?,?,?)')
+    .bind(eventId, token, name, email, phone, qty, amount, seller?.id ?? null, JSON.stringify(items)).run();
+  return { token, gbUrl: payUrl(e.gb_url!, token, amount) };
 }
 /** The GiveButter donation link for one order: the amount is filled in, and the order token rides along as utm_content
  *  (GiveButter passes UTM values back in the webhook, which is how the payment finds its order). */
@@ -361,7 +454,7 @@ export async function getOrder(token: string) {
   return DB().prepare('SELECT * FROM ticket_orders WHERE token = ?').bind(token).first<Order>();
 }
 export async function orderTickets(orderId: number) {
-  const { results } = await DB().prepare('SELECT * FROM tickets WHERE order_id = ? ORDER BY no').bind(orderId).all<Ticket>();
+  const { results } = await DB().prepare('SELECT t.*, y.name AS type_name FROM tickets t LEFT JOIN ticket_types y ON y.id = t.type_id WHERE t.order_id = ? ORDER BY t.no').bind(orderId).all<Ticket & { type_name: string | null }>();
   return results;
 }
 /** Mark an order paid and issue its tickets (once). */
@@ -372,8 +465,13 @@ export async function fulfillOrder(orderId: number, gbTid: string | null) {
   // Only the first of two deliveries arriving together gets past this (it flips pending → paid); the other stops here.
   const r = await DB().prepare("UPDATE ticket_orders SET status = 'paid', paid_at = ?, gb_tid = COALESCE(?, gb_tid) WHERE id = ? AND status = 'pending'").bind(t, gbTid, orderId).run();
   if (!r.meta.changes) return { ...o, status: 'paid' as const };
-  const have = (await orderTickets(orderId)).length;
-  if (have < o.qty) await insertTickets(o.event_id, await nextNo(o.event_id), o.qty - have, { order_id: o.id, seller_id: o.seller_id, buyer_name: o.name, buyer_contact: o.phone || o.email, paid_by: 'card', sold_at: t });
+  if (!(await orderTickets(orderId)).length) {
+    const items = parseItems(o);
+    const list = items.length ? items : [{ t: 0, q: o.qty, p: o.qty ? Math.round(o.amount / o.qty) : 0 }];
+    for (const it of list) {
+      await insertTickets(o.event_id, await nextNo(o.event_id), it.q, { order_id: o.id, seller_id: o.seller_id, buyer_name: o.name, buyer_contact: o.phone || o.email, paid_by: 'card', sold_at: t, type_id: it.t || null, price: it.p });
+    }
+  }
   return { ...o, status: 'paid' as const, paid_at: t };
 }
 /** Remember GiveButter ids that point at an order (the payment and its sub-transactions), for refunds. */
@@ -392,18 +490,20 @@ export async function refundOrder(gbIds: string[], refundId: string, cents: numb
   const o = await DB().prepare(`SELECT * FROM ticket_orders WHERE gb_tid IN (${q}) OR id IN (SELECT order_id FROM ticket_gb_ids WHERE gb_id IN (${q})) LIMIT 1`)
     .bind(...ids, ...ids).first<Order>();
   if (!o) return { status: 'no order' as const };
-  const e = await getTicketEvent(o.event_id);
   const rid = refundId || `full:${ids[0]}`;
   const amt = cents && cents > 0 ? cents : Math.max(0, o.amount - o.refunded) || o.amount;
   const ins = await DB().prepare('INSERT OR IGNORE INTO ticket_refunds (gb_id, order_id, amount) VALUES (?, ?, ?)').bind(rid, o.id, amt).run();
   if (!ins.meta.changes) return { status: 'already' as const };
 
   const refunded = o.refunded + amt;
-  const live = (await DB().prepare('SELECT id FROM tickets WHERE order_id = ? AND void = 0 ORDER BY (checked_in_at IS NULL) DESC, no DESC').bind(o.id).all<{ id: number }>()).results;
-  const price = e?.tix_price || (o.qty ? Math.round(o.amount / o.qty) : 0);
-  const remaining = o.amount - refunded;
-  const keep = !cents || remaining <= 0 || !price ? 0 : Math.min(live.length, Math.floor(remaining / price));
-  const drop = live.slice(0, live.length - keep);
+  // Tickets already used at the door are kept first, then the lowest numbers, as long as the money left covers them.
+  const live = (await DB().prepare('SELECT id, price FROM tickets WHERE order_id = ? AND void = 0 ORDER BY (checked_in_at IS NULL), no').bind(o.id).all<{ id: number; price: number | null }>()).results;
+  const each = (t: { price: number | null }) => t.price ?? (o.qty ? Math.round(o.amount / o.qty) : 0);
+  let remaining = o.amount - refunded;
+  const kept: number[] = [];
+  if (cents && remaining > 0) for (const t of live) if (each(t) > 0 && each(t) <= remaining) { remaining -= each(t); kept.push(t.id); }
+  const keep = kept.length;
+  const drop = live.filter((t) => !kept.includes(t.id));
   await DB().batch([
     DB().prepare('UPDATE ticket_orders SET refunded = ?, status = ? WHERE id = ?').bind(refunded, keep ? 'paid' : 'refunded', o.id),
     DB().prepare('UPDATE ticket_refunds SET voided = ? WHERE gb_id = ?').bind(drop.length, rid),
@@ -413,17 +513,26 @@ export async function refundOrder(gbIds: string[], refundId: string, cents: numb
 }
 
 /* ---------- the door ---------- */
-export interface DoorTicket { code: string; no: number; name: string; seller: string; source: 'online' | 'block'; block: string | null; sold: boolean; issued: string; in: string | null; void: boolean; part: string }
+export interface DoorTicket { code: string; no: number; name: string; seller: string; source: 'online' | 'block'; block: string | null; sold: boolean; issued: string; in: string | null; void: boolean; part: string; type: string }
 /** Everything the scanner needs, small enough to keep on the phone. */
 export async function doorList(eventId: number): Promise<DoorTicket[]> {
-  const { results } = await DB().prepare(`SELECT t.*, s.name AS seller_name, b.letter, o.qty AS oq,
+  const { results } = await DB().prepare(`SELECT t.*, s.name AS seller_name, b.letter, o.qty AS oq, y.name AS type_name,
       (SELECT COUNT(*) FROM tickets t2 WHERE t2.order_id = t.order_id AND t2.no <= t.no) AS oi
     FROM tickets t LEFT JOIN students s ON s.id = t.seller_id LEFT JOIN ticket_blocks b ON b.id = t.block_id LEFT JOIN ticket_orders o ON o.id = t.order_id
-    WHERE t.event_id = ? ORDER BY t.no`).bind(eventId).all<Ticket & { seller_name: string | null; letter: string | null; oq: number | null; oi: number }>();
+      LEFT JOIN ticket_types y ON y.id = t.type_id
+    WHERE t.event_id = ? ORDER BY t.no`).bind(eventId).all<Ticket & { seller_name: string | null; letter: string | null; oq: number | null; oi: number; type_name: string | null }>();
   return results.map((t) => ({
     code: t.code, no: t.no, name: t.buyer_name, seller: t.seller_name ?? '', source: t.order_id ? 'online' : 'block', block: t.letter,
-    sold: !!t.sold_at, issued: t.issued_at, in: t.checked_in_at, void: !!t.void, part: t.order_id && t.oq ? `Ticket ${t.oi} of ${t.oq}` : '',
+    sold: !!t.sold_at, issued: t.issued_at, in: t.checked_in_at, void: !!t.void, part: t.order_id && t.oq ? `Ticket ${t.oi} of ${t.oq}` : '', type: t.type_name ?? '',
   }));
+}
+/** At the door: the kind of a paper ticket that was sold but never recorded (the volunteer reads the box ticked on it). */
+export async function setTypeAtDoor(eventId: number, code: string, typeId: number) {
+  const ty = (await listTypes(eventId)).find((t) => t.id === Number(typeId));
+  if (!ty) throw new Error('That ticket type is gone.');
+  const r = await DB().prepare('UPDATE tickets SET type_id = ?, price = ?, sold_at = COALESCE(sold_at, ?) WHERE event_id = ? AND code = ? AND order_id IS NULL AND type_id IS NULL AND void = 0')
+    .bind(ty.id, ty.price, nowSql(), eventId, cleanCode(code)).run();
+  return (r.meta.changes ?? 0) > 0;
 }
 export type CheckIn = { status: 'admitted' | 'already' | 'void' | 'invalid'; ticket?: DoorTicket; at?: string };
 export async function checkIn(eventId: number, code: string, opts: { force?: boolean; at?: string } = {}): Promise<CheckIn> {
@@ -450,7 +559,10 @@ export async function ticketSummary(eventId: number) {
     q("SELECT COUNT(*) AS n FROM ticket_orders WHERE event_id = ? AND status != 'pending'"),
   ]);
   const blocksN = (await q('SELECT COUNT(*) AS n FROM ticket_blocks WHERE event_id = ?'))?.n ?? 0;
-  return { sold: sold?.n ?? 0, online: online?.n ?? 0, credited: credited?.n ?? 0, byStudents: byStudents?.n ?? 0, out: out?.n ?? 0, checkedIn: inn?.n ?? 0, orders: orders?.n ?? 0, blocks: blocksN, issued: await issuedCount(eventId) };
+  const money_ = (await DB().prepare('SELECT COALESCE(SUM(price), 0) AS raised, COALESCE(SUM(CASE WHEN order_id IS NOT NULL THEN price END), 0) AS card FROM tickets WHERE event_id = ? AND void = 0 AND sold_at IS NOT NULL').bind(eventId).first<{ raised: number; card: number }>())!;
+  const { results: byType } = await DB().prepare(`SELECT y.name, COUNT(*) AS n FROM tickets t JOIN ticket_types y ON y.id = t.type_id
+    WHERE t.event_id = ? AND t.void = 0 AND t.sold_at IS NOT NULL GROUP BY y.id ORDER BY y.sort, y.id`).bind(eventId).all<{ name: string; n: number }>();
+  return { raised: money_.raised, byCard: money_.card, byType: byType.length > 1 ? byType.map((r) => `${r.n} ${r.name}`).join(' · ') : '', sold: sold?.n ?? 0, online: online?.n ?? 0, credited: credited?.n ?? 0, byStudents: byStudents?.n ?? 0, out: out?.n ?? 0, checkedIn: inn?.n ?? 0, orders: orders?.n ?? 0, blocks: blocksN, issued: await issuedCount(eventId) };
 }
 export async function listBlocks(eventId: number) {
   const { results } = await DB().prepare(`SELECT b.*, s.name AS student, s.code AS student_code,
@@ -459,21 +571,34 @@ export async function listBlocks(eventId: number) {
       (SELECT COUNT(*) FROM tickets t WHERE t.block_id = b.id AND t.void = 0 AND t.sold_at IS NOT NULL AND t.buyer_name != '') AS buyers,
       (SELECT COUNT(*) FROM ticket_blocks b2 WHERE b2.event_id = b.event_id AND b2.student_id = b.student_id AND b2.id <= b.id) AS nth
     FROM ticket_blocks b LEFT JOIN students s ON s.id = b.student_id WHERE b.event_id = ? ORDER BY b.id`).bind(eventId).all<Block & { student: string | null; student_code: string | null; total: number; sold: number; buyers: number; nth: number }>();
-  return results;
+  const m = await mixBy(eventId, 'block_id');
+  return results.map((b) => ({ ...b, mix: m.get(b.id) ?? '' }));
+}
+/** "18 Adult · 7 Child" per block or per order (sold tickets), only for events that use more than one type. */
+async function mixBy(eventId: number, col: 'block_id' | 'order_id') {
+  const { results } = await DB().prepare(`SELECT t.${col} AS g, y.name FROM tickets t JOIN ticket_types y ON y.id = t.type_id
+    WHERE t.event_id = ? AND t.void = 0 AND t.sold_at IS NOT NULL AND t.${col} IS NOT NULL ORDER BY y.sort, y.id`).bind(eventId).all<{ g: number; name: string }>();
+  const several = new Set(results.map((r) => r.name)).size > 1;
+  const out = new Map<number, string>();
+  if (!several) return out;
+  for (const g of new Set(results.map((r) => r.g))) out.set(g, mix(results.filter((r) => r.g === g).map((r) => r.name), true));
+  return out;
 }
 export async function listOrders(eventId: number, limit?: number) {
   const { results } = await DB().prepare(`SELECT o.*, s.name AS seller, (SELECT GROUP_CONCAT(no) FROM tickets t WHERE t.order_id = o.id) AS nos
     FROM ticket_orders o LEFT JOIN students s ON s.id = o.seller_id WHERE o.event_id = ? AND o.status != 'pending' ORDER BY o.paid_at DESC, o.id DESC ${limit ? `LIMIT ${Number(limit)}` : ''}`)
     .bind(eventId).all<Order & { seller: string | null; nos: string | null }>();
-  return results;
+  const m = await mixBy(eventId, 'order_id');
+  return results.map((o) => ({ ...o, mix: m.get(o.id) ?? '' }));
 }
 export async function listAllTickets(eventId: number) {
-  const { results } = await DB().prepare(`SELECT t.*, s.name AS seller, b.letter FROM tickets t LEFT JOIN students s ON s.id = t.seller_id LEFT JOIN ticket_blocks b ON b.id = t.block_id WHERE t.event_id = ? ORDER BY t.no`)
-    .bind(eventId).all<Ticket & { seller: string | null; letter: string | null }>();
+  const { results } = await DB().prepare(`SELECT t.*, s.name AS seller, b.letter, y.name AS type_name FROM tickets t LEFT JOIN students s ON s.id = t.seller_id
+      LEFT JOIN ticket_blocks b ON b.id = t.block_id LEFT JOIN ticket_types y ON y.id = t.type_id WHERE t.event_id = ? ORDER BY t.no`)
+    .bind(eventId).all<Ticket & { seller: string | null; letter: string | null; type_name: string | null }>();
   return results;
 }
 export async function blockTickets(blockId: number) {
-  const { results } = await DB().prepare('SELECT * FROM tickets WHERE block_id = ? ORDER BY no').bind(blockId).all<Ticket>();
+  const { results } = await DB().prepare('SELECT t.*, y.name AS type_name FROM tickets t LEFT JOIN ticket_types y ON y.id = t.type_id WHERE t.block_id = ? ORDER BY t.no').bind(blockId).all<Ticket & { type_name: string | null }>();
   return results;
 }
 
@@ -489,7 +614,7 @@ export async function sellerEvents(studentId: number) {
 export async function sellerView(eventId: number, studentId: number) {
   const [{ results: blocks }, { results: tickets }] = await Promise.all([
     DB().prepare('SELECT * FROM ticket_blocks WHERE event_id = ? AND student_id = ? ORDER BY first_no').bind(eventId, studentId).all<Block>(),
-    DB().prepare('SELECT * FROM tickets WHERE event_id = ? AND seller_id = ? AND void = 0 ORDER BY no').bind(eventId, studentId).all<Ticket>(),
+    DB().prepare('SELECT t.*, y.name AS type_name FROM tickets t LEFT JOIN ticket_types y ON y.id = t.type_id WHERE t.event_id = ? AND t.seller_id = ? AND t.void = 0 ORDER BY t.no').bind(eventId, studentId).all<Ticket & { type_name: string | null }>(),
   ]);
   const sold = tickets.filter((t) => t.sold_at).length;
   const left = tickets.filter((t) => t.block_id && !t.sold_at).length;

@@ -1,28 +1,37 @@
 ---
-/* The public "Tickets" box on an event page (mockup "Event page · visitors · Buy tickets"). Check out → /events/<slug>/checkout. */
+/* The public "Tickets" box on an event page (mockup "Ticket types · visitors · Buy tickets"): a − / + for each ticket
+   type sold online. Check out → /events/<slug>/checkout?q<type id>=<count>. */
 import '../styles/tickets.css';
 import { icon } from '../lib/icons';
-import { money, money2, guardedStudentByCode, type TicketEvent } from '../lib/tickets';
+import { money, money2, guardedStudentByCode, type TicketEvent, type TicketType } from '../lib/tickets';
 
-interface Props { event: TicketEvent; status: { open: boolean; left: number | null; closed: boolean; soldOut: boolean }; seller: string | null }
+interface Props { event: TicketEvent; status: { open: boolean; left: number | null; closed: boolean; soldOut: boolean; types: TicketType[]; priced: TicketType[] }; seller: string | null }
 const { event: e, status, seller } = Astro.props;
 // A seller code in the link shows the student's name, so looking codes up counts toward the guessing limit.
 const student = seller ? (await guardedStudentByCode(seller, Astro.request)).student : null;
 const max = Math.min(20, status.left ?? 20);
-const qty = Math.min(max, 1) || 1;
+// Free types can't be paid on GiveButter, so they're only listed when nothing is sold online.
+const lines = status.priced.length ? status.priced : status.types;
+const start = lines.map((_, i) => (i === 0 && status.open ? 1 : 0));
+const total = lines.reduce((n, t, i) => n + t.price * start[i], 0);
 const first = student?.name.split(/\s+/)[0];
 ---
-<form class="tx tx-buy" method="get" action={`/events/${e.slug}/checkout`} data-buy data-price={e.tix_price} data-max={max}>
+<form class="tx tx-buy" method="get" action={`/events/${e.slug}/checkout`} data-buy data-max={max}>
   <div class="tx-buy-top"><span class="tx-display">Tickets</span>{status.left !== null && !status.soldOut && <strong>{status.left} left</strong>}</div>
-  <div class="tx-buy-line">
-    <span><strong>{e.tix_name || `${e.title} ticket`}</strong><span>{money(e.tix_price)} each{e.tix_note ? ` · ${e.tix_note}` : ''}</span></span>
-    <span class="tx-step" role="group" aria-label="Number of tickets">
-      <button type="button" data-step="-1" aria-label="One fewer ticket" disabled={!status.open}>−</button>
-      <output data-qty aria-live="polite">{qty}</output>
-      <button type="button" data-step="1" aria-label="One more ticket" disabled={!status.open}>+</button>
-    </span>
+  <div class="tx-buy-lines">
+    {lines.map((t, i) => (
+      <div class="tx-buy-line" data-line data-price={t.price}>
+        <span><strong>{t.name}</strong><span>{money(t.price)} each{t.note ? ` · ${t.note}` : ''}</span></span>
+        <span class="tx-step" role="group" aria-label={`Number of ${t.name} tickets`}>
+          <button type="button" data-step="-1" aria-label={`One fewer ${t.name} ticket`} disabled={!status.open || !start[i]}>−</button>
+          <output data-qty aria-live="polite">{start[i]}</output>
+          <button type="button" data-step="1" aria-label={`One more ${t.name} ticket`} disabled={!status.open}>+</button>
+        </span>
+        <input type="hidden" name={`q${t.id}`} value={start[i]}>
+      </div>
+    ))}
   </div>
-  <input type="hidden" name="qty" value={qty}>
+  {e.tix_note && <p class="tx-small">{e.tix_note}</p>}
   {student ? (
     <>
       <div class="tx-seller"><Fragment set:html={icon('check', 18, '#2e7d46', 3)} /><span>Buying from <strong>{student.name}</strong>. This sale counts for {first}.</span></div>
@@ -31,21 +40,39 @@ const first = student?.name.split(/\s+/)[0];
   ) : (
     <div style="margin-top:14px"><label class="tx-field">Buying from a student? Their seller code<input name="seller" inputmode="numeric" maxlength="7" autocomplete="off" placeholder="6 digits (optional)"></label></div>
   )}
-  <div class="tx-total"><span>Total</span><span class="tx-display" data-total>{money2(qty * e.tix_price)}</span></div>
+  <div class="tx-total"><span>Total</span><span class="tx-display" data-total>{money2(total)}</span></div>
   <div style="margin-top:14px">
-    <button class="tx-btn ink lg full" type="submit" disabled={!status.open}><Fragment set:html={icon('lock', 18, '#fbefc4')} />Check out</button>
+    <button class="tx-btn ink lg full" type="submit" disabled={!status.open} data-go><Fragment set:html={icon('lock', 18, '#fbefc4')} />Check out</button>
   </div>
   {!status.open && <p class="tx-closed">{status.soldOut ? 'Sold out. Thank you!' : 'Online ticket sales are closed. Tickets may still be available from band students or at the door.'}</p>}
   <div class="tx-fine">Secure card payment by GiveButter · Apple Pay &amp; Google Pay. Tickets are emailed right away; show them on your phone or print them.</div>
 </form>
 <script>
   document.querySelectorAll<HTMLFormElement>('[data-buy]').forEach((f) => {
-    const price = Number(f.dataset.price), max = Number(f.dataset.max);
-    const out = f.querySelector<HTMLOutputElement>('[data-qty]')!, input = f.querySelector<HTMLInputElement>('[name=qty]')!, total = f.querySelector<HTMLElement>('[data-total]')!;
-    f.querySelectorAll<HTMLButtonElement>('[data-step]').forEach((b) => b.addEventListener('click', () => {
-      const q = Math.max(1, Math.min(max, Number(input.value) + Number(b.dataset.step)));
-      input.value = String(q); out.textContent = String(q); total.textContent = `$${(q * price / 100).toFixed(2)}`;
-    }));
-    f.addEventListener('submit', () => { const s = f.querySelector<HTMLInputElement>('input[name=seller]:not([type=hidden])'); if (s && !s.value.trim()) s.disabled = true; });
+    const max = Number(f.dataset.max);
+    const lines = [...f.querySelectorAll<HTMLElement>('[data-line]')];
+    const total = f.querySelector<HTMLElement>('[data-total]')!, go = f.querySelector<HTMLButtonElement>('[data-go]')!;
+    const input = (l: HTMLElement) => l.querySelector<HTMLInputElement>('input[type=hidden]')!;
+    const val = (l: HTMLElement) => Number(input(l).value);
+    const draw = () => {
+      const n = lines.reduce((k, l) => k + val(l), 0);
+      total.textContent = `$${(lines.reduce((c, l) => c + val(l) * Number(l.dataset.price), 0) / 100).toFixed(2)}`;
+      lines.forEach((l) => {
+        l.querySelector<HTMLButtonElement>('[data-step="-1"]')!.disabled = !val(l);
+        l.querySelector<HTMLButtonElement>('[data-step="1"]')!.disabled = n >= max;
+      });
+      go.disabled = !n;
+    };
+    if (go.disabled) return; // sales closed
+    lines.forEach((l) => l.querySelectorAll<HTMLButtonElement>('[data-step]').forEach((b) => b.addEventListener('click', () => {
+      input(l).value = String(Math.max(0, val(l) + Number(b.dataset.step)));
+      l.querySelector('[data-qty]')!.textContent = input(l).value;
+      draw();
+    })));
+    draw();
+    f.addEventListener('submit', () => {
+      const s = f.querySelector<HTMLInputElement>('input[name=seller]:not([type=hidden])'); if (s && !s.value.trim()) s.disabled = true;
+      lines.forEach((l) => { if (!val(l)) input(l).disabled = true; });
+    });
   });
 </script>

@@ -5,7 +5,7 @@ import Layout from '../../layouts/Layout.astro';
 import Header from '../../components/Header.astro';
 import '../../styles/tickets.css';
 import { icon } from '../../lib/icons';
-import { getOrder, orderTickets, getTicketEvent, money, no4, showCode, qrSvg, stamp, payUrl } from '../../lib/tickets';
+import { getOrder, orderTickets, getTicketEvent, listTypes, parseItems, mix, money, no4, showCode, qrSvg, stamp, payUrl } from '../../lib/tickets';
 import { fmtShort, fmtDow, fmtTime } from '../../lib/format';
 
 const token = Astro.params.token!;
@@ -18,6 +18,10 @@ if (!o) return Astro.rewrite('/404');
 const e = await getTicketEvent(o.event_id);
 if (!e) return Astro.rewrite('/404');
 const tix = (await orderTickets(o.id)).filter((t) => !t.void);
+const kinds = mix(tix.map((t) => t.type_name));
+// A pending order lists what was ordered, by type.
+const names = new Map((await listTypes(o.event_id, true)).map((t) => [t.id, t.name]));
+const ordered = parseItems(o).map((i) => `${i.q} × ${names.get(i.t) ?? 'ticket'}`).join(' · ') || `${o.qty} × ticket`;
 const first = o.name.split(/\s+/)[0];
 const go = Astro.url.searchParams.get('go') === '1' && o.status === 'pending';
 const when = `${fmtDow(e.date)}, ${fmtShort(e.date)}${e.time && !e.time_tbd ? ` · ${fmtTime(e.time, 0)}` : ''}`;
@@ -27,13 +31,13 @@ const pay = e.gb_url && o.status === 'pending' ? payUrl(e.gb_url, o.token, o.amo
   <section class="block b-orange tx-noprint" style="border-bottom:3px solid var(--ink)"><Header active="events" /></section>
   <div class="tx tx-narrow" data-order={o.token} data-status={o.status} data-gb={pay} data-go={go ? '1' : ''}>
     {o.status === 'paid' && <>
-      <div class="tx-ok tx-noprint"><Fragment set:html={icon('check', 26, '#fff', 3)} /><span><strong>You’re all set, {first}!</strong><span>{tix.length} {tix.length === 1 ? 'ticket' : 'tickets'} · {money(o.amount)} paid · sent to {o.email}</span></span></div>
+      <div class="tx-ok tx-noprint"><Fragment set:html={icon('check', 26, '#fff', 3)} /><span><strong>You’re all set, {first}!</strong><span>{kinds || `${tix.length} ${tix.length === 1 ? 'ticket' : 'tickets'}`} · {money(o.amount)} paid · sent to {o.email}</span></span></div>
       <h1 class="tx-display" style="font-size:34px;margin-top:18px">Show these at the door</h1>
       <p class="tx-print-only" style="margin:6px 0 0;font-weight:700">{e.title} · {when} · {e.location || `${e.city}, ${e.state}`} · {o.name}</p>
       {tix.map((t, i) => (
         <div class="tx-ticket">
           <Fragment set:html={qrSvg(t.code, 92)} />
-          <span><strong>{e.title} · ticket {i + 1} of {tix.length}</strong><span class="tx-code">{showCode(t.code)}</span><small>No. {no4(t.no)} · Issued {stamp(t.issued_at)}</small></span>
+          <span><strong>{e.title} · ticket {i + 1} of {tix.length}</strong>{t.type_name && <span class="tx-type-pill">{t.type_name}{t.price != null && ` · ${money(t.price)}`}</span>}<span class="tx-code">{showCode(t.code)}</span><small>No. {no4(t.no)} · Issued {stamp(t.issued_at)}</small></span>
         </div>
       ))}
       <div class="tx-stack tx-noprint" style="margin-top:18px;gap:10px">
@@ -45,7 +49,7 @@ const pay = e.gb_url && o.status === 'pending' ? payUrl(e.gb_url, o.token, o.amo
     {o.status === 'pending' && <>
       <h1 class="tx-display" style="font-size:44px">{go ? 'Off to GiveButter…' : 'Waiting for payment'}</h1>
       <div class="tx-card" style="margin-top:16px">
-        <strong style="display:block">{o.qty} × {e.tix_name || `${e.title} ticket`} · {money(o.amount)}</strong>
+        <strong style="display:block">{ordered} · {money(o.amount)}</strong>
         <span style="font-size:14px;color:#5a4b3c">{o.name} · {o.email}</span>
       </div>
       <p style="font-size:15px;line-height:1.5;margin-top:16px">On GiveButter, give <strong>{money(o.amount)}</strong> once (it’s filled in for you) for your {o.qty} {o.qty === 1 ? 'ticket' : 'tickets'}. As soon as GiveButter confirms, your tickets show up here and are emailed to <strong>{o.email}</strong>.</p>

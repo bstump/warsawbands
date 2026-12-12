@@ -124,6 +124,10 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         await T.saveTicketSettings(Number(ev), rest);
         return json({ ok: true });
       }
+      case 'tix-types': {
+        const types = await T.saveTypes(Number(b.event), (Array.isArray(b.types) ? b.types : []).map((r: any) => ({ id: r?.id ? Number(r.id) : null, name: String(r?.name ?? ''), note: String(r?.note ?? ''), price: Number(r?.price) })));
+        return json({ ok: true, types });
+      }
       case 'tix-blocks': {
         const ids = await T.makeBlocks(Number(b.event), (b.students ?? []).map(Number), Number(b.per), b.start ? Number(b.start) : undefined);
         return json({ ok: true, blocks: ids });
@@ -134,7 +138,7 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         return json({ block, tickets: await T.blockTickets(Number(b.block)) });
       }
       case 'tix-block-sales': {
-        await T.saveBlockSales(Number(b.block), (b.rows ?? []).map((r: any) => ({ id: Number(r.id), sold: !!r.sold, name: String(r.name ?? ''), contact: String(r.contact ?? ''), paid_by: String(r.paid_by ?? 'cash') })));
+        await T.saveBlockSales(Number(b.block), (b.rows ?? []).map((r: any) => ({ id: Number(r.id), sold: !!r.sold, name: String(r.name ?? ''), contact: String(r.contact ?? ''), paid_by: String(r.paid_by ?? 'cash'), type_id: r.type_id ? Number(r.type_id) : null })));
         return json({ ok: true });
       }
       case 'tix-block-reassign': await T.reassignBlock(Number(b.block), Number(b.student)); return json({ ok: true });

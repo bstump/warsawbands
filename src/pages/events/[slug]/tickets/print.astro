@@ -1,6 +1,6 @@
 ---
 /* Printed tickets (mockup "Printed tickets · Letter, 10 a page"). Editors only. ?block=1,2 or all blocks. */
-import { getTicketEventBySlug, blockTickets, listBlocks, markPrinted, no4, showCode, qrSvg, stamp, money } from '../../../../lib/tickets';
+import { getTicketEventBySlug, blockTickets, listBlocks, listTypes, markPrinted, no4, showCode, qrSvg, stamp, money } from '../../../../lib/tickets';
 import { fmtShort, fmtDow, fmtTime } from '../../../../lib/format';
 import { env } from 'cloudflare:workers';
 
@@ -9,6 +9,10 @@ const e = await getTicketEventBySlug(Astro.params.slug!);
 if (!e) return Astro.rewrite('/404');
 const want = (Astro.url.searchParams.get('block') ?? '').split(',').map(Number).filter(Boolean);
 const blocks = (await listBlocks(e.id)).filter((b) => !want.length || want.includes(b.id));
+// Paper tickets have no type until they're sold: with several types, each ticket gets a box per type to tick.
+// (A ticket already sold shows its type ticked.) More than 4 types leaves no room for "Sold by".
+const types = await listTypes(e.id);
+const many = types.length > 4;
 const host = e.id ? await env.DB.prepare('SELECT p.title FROM events ev JOIN pages p ON p.id = ev.page_id WHERE ev.id = ?').bind(e.id).first<{ title: string }>() : null;
 const hostName = `Warsaw ${host?.title ?? 'Bands'}`;
 const hostWords = hostName.split(' ');
@@ -46,6 +50,10 @@ await markPrinted(blocks.map((b) => b.id));
   .meta { font-size: 11px; font-weight: 700; margin-top: 4px; line-height: 1.35; }
   .foot { margin-top: auto; display: flex; justify-content: space-between; align-items: flex-end; font-size: 10px; }
   .foot strong { font-size: 15px; }
+  .kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 10px; margin-top: 5px; font-size: 11px; font-weight: 800; }
+  .kinds.many { margin-top: auto; }
+  .kinds span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; }
+  .kinds i { width: 11px; height: 11px; flex: 0 0 11px; border: 1.5px solid #111; border-radius: 2px; font: normal 900 10px/9px Archivo, sans-serif; text-align: center; }
   .r { width: 112px; border-left: 2px dashed #111; padding: 8px 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
   .code { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; font-weight: 800; letter-spacing: .06em; }
   .no { font-size: 10px; font-weight: 700; }
@@ -66,7 +74,10 @@ await markPrinted(blocks.map((b) => b.id));
               <div class="brand"><img src="/images/logo-black.webp" alt=""><span set:html={hostLines.join('<br>')}></span></div>
               <div class="title" style={`font-size:${titleSize}px`}>{e.title}</div>
               <div class="meta">{when}<br>{where}</div>
-              <div class="foot"><span>{p.seller ? `Sold by ${p.seller}` : ''}</span><strong>{money(e.tix_price)}</strong></div>
+              {types.length > 1 ? <>
+                {!many && <div class="foot"><span>{p.seller ? `Sold by ${p.seller}` : ''}</span></div>}
+                <div class:list={['kinds', { many }]}>{types.map((ty) => <span><i>{t.type_id === ty.id ? '✓' : ''}</i>{ty.name} {money(ty.price)}</span>)}</div>
+              </> : <div class="foot"><span>{p.seller ? `Sold by ${p.seller}` : ''}</span><strong>{money(types[0]?.price ?? 0)}</strong></div>}
             </div>
             <div class="r">
               <Fragment set:html={qrSvg(t.code, 86)} />

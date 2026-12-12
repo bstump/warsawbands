@@ -39,6 +39,8 @@ const tix = await getTicketEvent(raw.id);
 const selling = !!tix?.tix_on && !isPast;
 const sale = selling && tix ? await onlineStatus(tix) : null;
 const showBuy = selling && !!tix?.tix_online && !!tix?.gb_url;
+const prices = [...new Set((sale?.priced ?? []).map((t) => t.price))].sort((x, y) => x - y);
+const priceTag = !prices.length ? '' : prices.length === 1 ? ` · ${money(prices[0])}` : ` · from ${money(prices[0])}`;
 ---
 <Layout title={event.title} description={excerpt(event.body)} image={img} editLabel={`Event · ${event.title}`}>
   <section class="block b-orange">
@@ -65,7 +67,7 @@ const showBuy = selling && !!tix?.tix_online && !!tix?.gb_url;
         </div>
         {!isPast && (showBuy && tix ? (
           <div class="btns tx" style="margin-top:26px">
-            <a class="tx-btn ink" href="#buy" style="font-size:16px;padding:13px 22px"><Fragment set:html={icon('ticket', 18, '#fbefc4')} />Buy tickets · {money(tix.tix_price)}</a>
+            <a class="tx-btn ink" href="#buy" style="font-size:16px;padding:13px 22px"><Fragment set:html={icon('ticket', 18, '#fbefc4')} />Buy tickets{priceTag}</a>
             <a class="tx-btn cream" href={`/events/${event.slug}.ics`}>Add to calendar</a>
           </div>
         ) : (

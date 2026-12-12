@@ -1,20 +1,21 @@
 ---
 /* Door list (mockup "Door list · print before the event"). Editors only. Everyone who bought, by last name,
    then tickets that are good but have no buyer on file. */
-import { getTicketEventBySlug, listAllTickets, lastFirst, ranges, shortName, nowSql, stamp } from '../../../../lib/tickets';
+import { getTicketEventBySlug, listAllTickets, listTypes, mix, lastFirst, ranges, shortName, nowSql, stamp } from '../../../../lib/tickets';
 import { fmtShort, fmtDow, fmtTime } from '../../../../lib/format';
 
 if (!Astro.locals.user) return Astro.redirect(`/admin/login?next=${encodeURIComponent(Astro.url.pathname)}`);
 const e = await getTicketEventBySlug(Astro.params.slug!);
 if (!e) return Astro.rewrite('/404');
 const all = (await listAllTickets(e.id)).filter((t) => !t.void);
-type Row = { name: string; contact: string; nos: number[]; from: string; in: boolean };
+const several = (await listTypes(e.id)).length > 1;
+type Row = { name: string; contact: string; nos: number[]; kinds: (string | null)[]; from: string; in: boolean };
 const groups = new Map<string, Row>();
 for (const t of all.filter((t) => t.sold_at && t.buyer_name)) {
   const from = t.order_id ? (t.seller ? `Online · ${shortName(t.seller)}` : 'Online') : shortName(t.seller);
   const k = `${t.buyer_name.toLowerCase()}|${t.buyer_contact.toLowerCase()}|${t.order_id ?? 'b' + t.block_id}`;
-  const g = groups.get(k) ?? { name: lastFirst(t.buyer_name), contact: t.buyer_contact, nos: [], from, in: true };
-  g.nos.push(t.no); g.in = g.in && !!t.checked_in_at; groups.set(k, g);
+  const g = groups.get(k) ?? { name: lastFirst(t.buyer_name), contact: t.buyer_contact, nos: [], kinds: [], from, in: true };
+  g.nos.push(t.no); g.kinds.push(t.type_name); g.in = g.in && !!t.checked_in_at; groups.set(k, g);
 }
 const rows = [...groups.values()].sort((a, b) => a.name.localeCompare(b.name, 'en', { sensitivity: 'base' }));
 const sold = all.filter((t) => t.sold_at).length;
@@ -61,9 +62,9 @@ const when = `${fmtDow(e.date)}, ${fmtShort(e.date)}${e.time && !e.time_tbd ? ` 
       <div class="tot">{sold} tickets sold · {rows.length} buyers<br>{online} online · {sold - online} from students</div>
     </div>
     <table>
-      <thead><tr><th>In</th><th>Buyer</th><th>Phone / email</th><th>Qty</th><th>Ticket #</th><th>Sold by</th></tr></thead>
+      <thead><tr><th>In</th><th>Buyer</th><th>Phone / email</th><th>Qty</th>{several && <th>Kind</th>}<th>Ticket #</th><th>Sold by</th></tr></thead>
       <tbody>{rows.map((r) => (
-        <tr><td style="width:18px"><span class="box">{r.in ? '✓' : ''}</span></td><td style="font-weight:700">{r.name}</td><td>{r.contact}</td><td style="text-align:center;font-weight:800">{r.nos.length}</td><td style="font-variant-numeric:tabular-nums">{ranges(r.nos)}</td><td>{r.from}</td></tr>
+        <tr><td style="width:18px"><span class="box">{r.in ? '✓' : ''}</span></td><td style="font-weight:700">{r.name}</td><td>{r.contact}</td><td style="text-align:center;font-weight:800">{r.nos.length}</td>{several && <td>{mix(r.kinds, true)}</td>}<td style="font-variant-numeric:tabular-nums">{ranges(r.nos)}</td><td>{r.from}</td></tr>
       ))}</tbody>
     </table>
     <div class="note"><strong>Tickets with no buyer on file</strong> are still good: they were handed to students who haven’t typed in the buyer yet. They’re listed below by number{loose.length ? ` (e.g. #${ranges(loose[0].nos.slice(0, 20))} ${loose[0].label.split(' · ')[1] ? shortName(loose[0].label.split(' · ')[1]) : ''})` : ''} so they can be checked off too.</div>

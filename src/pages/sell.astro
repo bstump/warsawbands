@@ -5,7 +5,7 @@ import Layout from '../layouts/Layout.astro';
 import Header from '../components/Header.astro';
 import '../styles/tickets.css';
 import { icon } from '../lib/icons';
-import { guardedStudentByCode, studentFromCookie, ticketNoForSeller, sellerCookie, sellerEvents, sellerView, recordSale, parseNos, no4, lastFirst, codeSpaced, type Student } from '../lib/tickets';
+import { guardedStudentByCode, studentFromCookie, ticketNoForSeller, sellerCookie, sellerEvents, sellerView, recordSale, listTypes, parseNos, no4, lastFirst, codeSpaced, money, type Student } from '../lib/tickets';
 
 const COOKIE = 'wb_seller';
 Astro.response.headers.set('Cache-Control', 'private, no-store');
@@ -13,6 +13,7 @@ Astro.response.headers.set('X-Robots-Tag', 'noindex');
 const secure = Astro.url.protocol === 'https:';
 let student: Student | null = null, error = '', signinError = '';
 const form = { nos: '', name: '', contact: '', paid_by: 'cash' };
+let kinds: Record<string, number> = {};
 
 if (Astro.request.method === 'POST') {
   const fd = await Astro.request.formData();
@@ -42,11 +43,13 @@ if (Astro.request.method === 'POST') {
     if (!student) return Astro.redirect('/sell', 303);
     form.nos = String(fd.get('nos') ?? ''); form.name = String(fd.get('name') ?? ''); form.contact = String(fd.get('contact') ?? ''); form.paid_by = String(fd.get('paid_by') ?? 'cash');
     const eventId = Number(fd.get('event'));
+    for (const [k, v] of fd) if (/^k\d+$/.test(k)) kinds[k.slice(1)] = Math.max(0, Math.round(Number(v) || 0));
     try {
       const nos = parseNos(form.nos);
       if (!(await sellerEvents(student.id)).some((e) => e.id === eventId)) throw new Error('This event isn’t open for sales.');
-      await recordSale(eventId, nos, { name: form.name, contact: form.contact, paid_by: form.paid_by }, student.id);
+      const sold = await recordSale(eventId, nos, { name: form.name, contact: form.contact, paid_by: form.paid_by, kinds }, student.id);
       const back = new URL('/sell', Astro.url); back.searchParams.set('event', String(eventId)); back.searchParams.set('saved', nos.map(no4).join(', ')); back.searchParams.set('to', form.name.trim());
+      if (sold.includes(' · ')) back.searchParams.set('kinds', sold);
       return Astro.redirect(back.pathname + back.search, 303);
     } catch (x) { error = (x as Error).message; }
   }
@@ -58,7 +61,10 @@ const events = student ? await sellerEvents(student.id) : [];
 const pick = Number(Astro.url.searchParams.get('event')) || null;
 const ev = events.find((e) => e.id === pick) ?? events[0] ?? null;
 const view = student && ev ? await sellerView(ev.id, student.id) : null;
-const saved = Astro.url.searchParams.get('saved'), savedTo = Astro.url.searchParams.get('to');
+const types = ev ? await listTypes(ev.id) : [];
+const several = types.length > 1;
+const tagOf = new Map(types.map((t, i) => [t.name, i % 2 ? 'alt' : '']));
+const saved = Astro.url.searchParams.get('saved'), savedTo = Astro.url.searchParams.get('to'), savedKinds = Astro.url.searchParams.get('kinds');
 const first = student?.name.trim().split(/\s+/)[0] ?? '';
 const shareUrl = student && ev ? `${Astro.url.origin}/events/${ev.slug}?seller=${student.code}` : '';
 const canShare = !!(ev && ev.tix_online && ev.gb_url);
@@ -96,19 +102,35 @@ const canShare = !!(ev && ev.tix_online && ev.gb_url);
             <div class="tx-stat"><b>{view.sold}</b><strong>Sold</strong><small>{ev.title}</small></div>
             <div class="tx-stat"><b>{view.left}</b><strong>Left</strong><small>in your blocks</small></div>
           </div>
-          {saved && <div class="tx-ok" role="status" style="margin-top:16px"><Fragment set:html={icon('check', 24, '#fff', 3)} /><span><strong>Sale saved</strong><span>No. {saved}{savedTo ? ` · ${savedTo}` : ''}</span></span></div>}
+          {saved && <div class="tx-ok" role="status" style="margin-top:16px"><Fragment set:html={icon('check', 24, '#fff', 3)} /><span><strong>Sale saved</strong><span>No. {saved}{savedTo ? ` · ${savedTo}` : ''}{savedKinds ? ` · ${savedKinds}` : ''}</span></span></div>}
           <form method="post" class="tx-card" style="border-radius:20px;padding:16px;margin-top:16px" data-sale>
             <input type="hidden" name="act" value="sale"><input type="hidden" name="event" value={ev.id}>
             <h2 class="tx-display" style="font-size:26px;margin:0">Record a sale</h2>
             {error && <p class="tx-err" role="alert" style="margin-top:12px">{error}</p>}
             <div class="tx-stack" style="gap:10px;margin-top:12px">
               <label class="tx-field">Ticket numbers<input name="nos" required inputmode="numeric" placeholder="0080, 0081" value={form.nos} data-nos><span class="hint"><button type="button" class="tx-linkbtn" data-scan>Or scan them with the camera</button></span></label>
+              {several && (
+                <div class="tx-kinds" role="group" aria-labelledby="tx-kinds-l" data-kinds>
+                  <div class="tx-kinds-head"><span id="tx-kinds-l">Which kind?</span><span data-count></span></div>
+                  {types.map((t) => (
+                    <div class="tx-kind" data-price={t.price}>
+                      <span><strong>{t.name}</strong><span>{money(t.price)}{t.note ? ` · ${t.note}` : ''}</span></span>
+                      <span class="tx-step">
+                        <button type="button" data-k="-1" aria-label={`One fewer ${t.name}`}>−</button>
+                        <input type="number" name={`k${t.id}`} min="0" max="500" value={kinds[t.id] ?? 0} aria-label={`${t.name} tickets`}>
+                        <button type="button" data-k="1" aria-label={`One more ${t.name}`}>+</button>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
               <label class="tx-field">Buyer’s name<input name="name" required autocomplete="off" value={form.name}></label>
               <label class="tx-field">Phone or email<input name="contact" autocomplete="off" value={form.contact}></label>
               <div class="tx-seg" role="radiogroup" aria-label="Paid by">
                 <label><input type="radio" name="paid_by" value="cash" checked={form.paid_by !== 'check'}><span>Cash</span></label>
                 <label><input type="radio" name="paid_by" value="check" checked={form.paid_by === 'check'}><span>Check</span></label>
               </div>
+              <div class="tx-collect" data-collect hidden={!several}><span>Collect</span><span class="tx-display" data-collect-sum></span></div>
             </div>
             <div style="margin-top:12px"><button class="tx-btn orange full" type="submit" style="font-size:16px">Save sale</button></div>
           </form>
@@ -124,7 +146,7 @@ const canShare = !!(ev && ev.tix_online && ev.gb_url);
               <h2 class="tx-display" style="font-size:22px;margin:0">Block {b.letter} · #{no4(b.first_no)}–{no4(b.last_no)}</h2>
               <div style="margin-top:6px">
                 {b.tickets.map((t) => (
-                  <div class="tx-nos"><strong>No. {no4(t.no)}</strong>{t.sold_at ? <span>{t.buyer_name ? lastFirst(t.buyer_name) : 'Sold'}</span> : <span class="tx-missing">Not sold yet</span>}</div>
+                  <div class="tx-nos"><strong>No. {no4(t.no)}</strong>{t.sold_at ? <span>{t.buyer_name ? lastFirst(t.buyer_name) : 'Sold'}{several && t.type_name && <span class:list={['tx-tag', tagOf.get(t.type_name)]}>{t.type_name}</span>}</span> : <span class="tx-missing">Not sold yet</span>}</div>
                 ))}
               </div>
             </section>
@@ -142,6 +164,37 @@ const canShare = !!(ev && ev.tix_online && ev.gb_url);
 
 <script>
   import jsQR from 'jsqr';
+  // "Which kind?": the counts should add up to the tickets typed in; the page shows what to collect.
+  const kindsBox = document.querySelector<HTMLElement>('[data-kinds]');
+  let refreshKinds = () => {};
+  if (kindsBox) {
+    const nos = document.querySelector<HTMLInputElement>('[data-nos]')!, count = kindsBox.querySelector<HTMLElement>('[data-count]')!;
+    const rows = [...kindsBox.querySelectorAll<HTMLElement>('.tx-kind')], sum = document.querySelector<HTMLElement>('[data-collect-sum]')!;
+    const inp = (r: HTMLElement) => r.querySelector<HTMLInputElement>('input')!;
+    const howMany = () => {
+      let n = 0;
+      for (const part of nos.value.split(/[,\s]+/).filter(Boolean)) {
+        const m = part.replace(/#/g, '').match(/^(\d+)(?:[-–](\d+))?$/);
+        if (m) n += m[2] && Number(m[2]) >= Number(m[1]) ? Number(m[2]) - Number(m[1]) + 1 : 1;
+      }
+      return n;
+    };
+    const draw = () => {
+      const want = howMany(), have = rows.reduce((k, r) => k + (Number(inp(r).value) || 0), 0);
+      count.textContent = want ? `${have} of ${want} ${want === 1 ? 'ticket' : 'tickets'}` : '';
+      count.className = !want ? '' : have === want ? 'ok' : 'off';
+      const c = rows.reduce((k, r) => k + (Number(inp(r).value) || 0) * Number(r.dataset.price), 0);
+      sum.textContent = `$${(c / 100).toFixed(c % 100 ? 2 : 0)}`;
+    };
+    // Typing ticket numbers with nothing picked yet counts them all as the first kind.
+    nos.addEventListener('input', () => { if (rows.every((r) => !Number(inp(r).value))) inp(rows[0]).value = String(howMany()); draw(); });
+    rows.forEach((r) => {
+      r.querySelectorAll<HTMLButtonElement>('[data-k]').forEach((b) => b.addEventListener('click', () => { inp(r).value = String(Math.max(0, (Number(inp(r).value) || 0) + Number(b.dataset.k))); draw(); }));
+      inp(r).addEventListener('input', draw);
+    });
+    draw();
+    refreshKinds = () => nos.dispatchEvent(new Event('input'));
+  }
   const share = document.querySelector<HTMLButtonElement>('[data-share]');
   share?.addEventListener('click', async () => {
     const url = share.dataset.share!, label = share.querySelector('[data-share-label]')!;
@@ -171,6 +224,7 @@ const canShare = !!(ev && ev.tix_online && ev.gb_url);
       const s = String(n).padStart(4, '0');
       if (!have.some((h) => Number(h.replace(/\D/g, '')) === n)) nosIn.value = [...have, s].join(', ');
       msg.textContent = `Added No. ${s}. Scan the next one, or tap Done.`; navigator.vibrate?.(60);
+      refreshKinds();
     };
     const tick = () => {
       if (!on) return;

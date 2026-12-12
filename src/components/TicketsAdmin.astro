@@ -2,17 +2,19 @@
 /* Editors only: the event's Tickets section (mockup "Event page · signed in · new Tickets section"). */
 import '../styles/tickets.css';
 import { icon } from '../lib/icons';
-import { ticketSummary, onlineNote, listBlocks, listOrders, listAllTickets, listStudents, money, money2, no4, ranges, stamp, showCode, shortName, type TicketEvent } from '../lib/tickets';
+import { ticketSummary, onlineNote, listBlocks, listOrders, listAllTickets, listStudents, listTypes, money, no4, ranges, stamp, showCode, shortName, MAX_TYPES, type TicketEvent } from '../lib/tickets';
 
 interface Props { event: TicketEvent }
 const { event: e } = Astro.props;
-const [sum, blocks, orders, all, students, note] = await Promise.all([
-  ticketSummary(e.id), listBlocks(e.id), listOrders(e.id), listAllTickets(e.id), listStudents(), onlineNote(e),
+const [sum, blocks, orders, all, students, note, types] = await Promise.all([
+  ticketSummary(e.id), listBlocks(e.id), listOrders(e.id), listAllTickets(e.id), listStudents(), onlineNote(e), listTypes(e.id),
 ]);
 const on = !!e.tix_on;
-const raised = sum.sold * e.tix_price;
-const byCard = sum.online * e.tix_price;
-const fmtPrice = (e.tix_price / 100).toFixed(2);
+const several = types.length > 1;
+const priceIn = (c: number) => `$${(c / 100).toFixed(2)}`;
+const soldOf = new Map<number, number>();
+for (const t of all) if (t.sold_at && !t.void && t.type_id) soldOf.set(t.type_id, (soldOf.get(t.type_id) ?? 0) + 1);
+const typesJson = JSON.stringify(types.map((t) => ({ id: t.id, name: t.name, price: t.price })));
 const closeVal = e.tix_close ?? '';
 const nums = (s: string | null) => (s ? s.split(',').map(Number) : []);
 const orderRow = (o: (typeof orders)[number]) => ({ ...o, nums: nums(o.nos) });
@@ -23,7 +25,7 @@ const studentsJson = JSON.stringify(students.map((s) => ({ id: s.id, name: s.nam
 const statusOf = (t: (typeof all)[number]) => t.void ? 'Void' : t.checked_in_at ? 'Checked in' : t.sold_at ? 'Sold' : 'With student';
 const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/transactions/${encodeURIComponent(tid)}` : 'https://dashboard.givebutter.com/transactions';
 ---
-<section class="tx tx-admin" id="tickets" data-tix={e.id} data-slug={e.slug} data-students={studentsJson} data-next={String((all.reduce((m, t) => Math.max(m, t.no), 0)) + 1)} data-price={e.tix_price} data-title={e.title} data-date={e.date}>
+<section class="tx tx-admin" id="tickets" data-tix={e.id} data-slug={e.slug} data-students={studentsJson} data-types={typesJson} data-next={String((all.reduce((m, t) => Math.max(m, t.no), 0)) + 1)} data-title={e.title} data-date={e.date}>
   <div class="tx-admin-head">
     <span class="tx-display">Tickets</span><span class="tx-pill">Editors only</span>
     <span style="flex:1"></span>
@@ -32,21 +34,40 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
   <p class="tx-admin-intro">Visitors see a “Buy tickets” box on this page. Printed tickets come in blocks handed to students; every ticket has its own code and QR code, scanned at the door.</p>
 
   {on && <>
-  <p class={`tx-status${note.open ? ' open' : ''}`} role="status">{note.text}</p>
   <div class="tx-settings">
-    <label class="tx-field" style="width:150px">Price per ticket<input data-set="tix_price" inputmode="decimal" value={`$${fmtPrice}`} aria-label="Price per ticket"></label>
-    <label class="tx-field" style="width:150px">Tickets for this event<input data-set="tix_limit" inputmode="numeric" value={e.tix_limit ?? ''} placeholder="No limit"><span class="hint">Stop selling at this many</span></label>
-    <div class="tx-field" style="width:220px">Sell online<span class="tx-switch" style="margin-top:6px;padding:12px 0;font-size:15px"><button type="button" class="tx-toggle" role="switch" aria-checked={e.tix_online ? 'true' : 'false'} data-set="tix_online" aria-label="Sell online"></button>Open on the event page</span></div>
-    <label class="tx-field" style="width:220px">Online sales close<input type="datetime-local" data-set="tix_close" value={closeVal}></label>
-    <div class="note">Card payments go through <strong>GiveButter</strong> to the Band Boosters account. Buyers can give a student’s seller code so the sale counts for them.</div>
-    <label class="tx-field" style="flex:1 1 340px">GiveButter campaign link<input data-set="gb_url" inputmode="url" value={e.gb_url ?? ''} placeholder="https://givebutter.com/…"><span class="tx-field-err" data-err hidden></span><span class="hint">A GiveButter donation page; one campaign can be used for every event. Buyers give the ticket amount there (filled in for them); GiveButter tells the site.</span></label>
-    <label class="tx-field" style="flex:1 1 220px">What buyers get<input data-set="tix_name" value={e.tix_name ?? ''} placeholder={`${e.title} ticket`}></label>
-    <label class="tx-field" style="flex:1 1 220px">Small print<input data-set="tix_note" value={e.tix_note ?? ''} placeholder="e.g. kids under 5 free"></label>
+    <div class="tx-set-main">
+      <div class="tx-set-head"><h3 class="tx-display">Ticket types</h3><span>Buyers choose from these, online and on paper.</span></div>
+      <div class="tx-types" data-types-list>
+        <div class="tx-type-row head" aria-hidden="true"><span></span><span>Name</span><span>Note under the name</span><span>Price</span><span>Sold</span><span></span></div>
+        {types.map((t) => (
+          <div class="tx-type-row" data-type={t.id}>
+            <button type="button" class="tx-grip" data-grip aria-label={`Move ${t.name} (arrow keys)`} title="Drag to reorder"><Fragment set:html={icon('grip', 18, '#8b7b66')} /></button>
+            <input data-f="name" value={t.name} aria-label="Ticket type name" maxlength="40">
+            <input data-f="note" value={t.note} placeholder="e.g. Ages 5–12" aria-label="Note under the name" maxlength="60">
+            <input data-f="price" value={priceIn(t.price)} inputmode="decimal" aria-label="Price">
+            <span class="sold">{soldOf.get(t.id) ?? 0}</span>
+            <button type="button" class="tx-type-x" data-remove aria-label={`Remove ${t.name}`}><Fragment set:html={icon('close', 14, '#111', 2.6)} /></button>
+          </div>
+        ))}
+      </div>
+      <button type="button" class="tx-type-add" data-add-type hidden={types.length >= MAX_TYPES} data-max={MAX_TYPES}><Fragment set:html={icon('plus', 16)} />Add a ticket type</button>
+      <div class="tx-set-pair">
+        <label class="tx-field">Tickets for this event<input data-set="tix_limit" inputmode="numeric" value={e.tix_limit ?? ''} placeholder="No limit"><span class="hint">Stop selling at this many, all types together</span></label>
+        <label class="tx-field">Small print<input data-set="tix_note" value={e.tix_note ?? ''} placeholder="e.g. Kids under 5 eat free"><span class="hint">Shown under the ticket types</span></label>
+      </div>
+    </div>
+    <div class="tx-set-online">
+      <div class="tx-set-head"><h3 class="tx-display">Selling online</h3><span class="tx-switch"><button type="button" class="tx-toggle" role="switch" aria-checked={e.tix_online ? 'true' : 'false'} data-set="tix_online" aria-label="Sell online"></button>{e.tix_online ? 'On' : 'Off'}</span></div>
+      <p class={`tx-status${note.open ? ' open' : ''}`} role="status">{note.text}</p>
+      <label class="tx-field">Online sales close<input type="datetime-local" data-set="tix_close" value={closeVal}></label>
+      <label class="tx-field">GiveButter campaign link<input data-set="gb_url" inputmode="url" value={e.gb_url ?? ''} placeholder="https://givebutter.com/…"><span class="tx-field-err" data-err hidden></span><span class="hint">One campaign can serve every event. Buyers pay the amount filled in for them; GiveButter tells the site.</span></label>
+      <p class="tx-set-note">Payments go to the Band Boosters account. Buyers can give a student’s seller code so the sale counts for them.{types.some((t) => t.price === 0) && ' Free ticket types are only sold on paper (GiveButter needs an amount).'}</p>
+    </div>
   </div>
 
   <div class="tx-stats">
-    <div class="tx-stat orange"><b>{sum.sold}</b><strong>Tickets sold</strong><small>{e.tix_limit ? `of ${e.tix_limit} · ` : ''}{money(raised)} raised</small></div>
-    <div class="tx-stat"><b>{sum.online}</b><strong>Sold online</strong><small>{money(byCard)} by card · {sum.credited} credited to students</small></div>
+    <div class="tx-stat orange"><b>{sum.sold}</b><strong>Tickets sold</strong><small>{e.tix_limit ? `of ${e.tix_limit} · ` : ''}{money(sum.raised)} raised</small>{sum.byType && <small class="mix">{sum.byType}</small>}</div>
+    <div class="tx-stat"><b>{sum.online}</b><strong>Sold online</strong><small>{money(sum.byCard)} by card · {sum.credited} credited to students</small></div>
     <div class="tx-stat"><b>{sum.byStudents}</b><strong>Sold by students</strong><small>cash &amp; checks they turn in</small></div>
     <div class="tx-stat"><b>{sum.out}</b><strong>With students, not sold yet</strong><small>in {sum.blocks} {sum.blocks === 1 ? 'block' : 'blocks'}</small></div>
     <div class="tx-stat"><b>{sum.checkedIn || '—'}</b><strong>Checked in</strong><small>counts up at the door on the night</small></div>
@@ -77,7 +98,7 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
               <td><span class="tx-display" style="font-size:26px">{b.letter}</span></td>
               <td><strong style="display:block">{b.student ?? 'No student'}</strong><small>{b.student_code ? `Seller code ${b.student_code.slice(0, 3)} ${b.student_code.slice(3)}` : ''}{b.nth > 1 ? ` · ${b.nth === 2 ? '2nd' : b.nth === 3 ? '3rd' : `${b.nth}th`} block` : ''}</small></td>
               <td class="num">#{no4(b.first_no)}–{no4(b.last_no)}</td>
-              <td>{b.total ? <span class:list={['tx-bar', { full: b.sold === b.total }]}><span><i style={`width:${Math.round(b.sold / b.total * 100)}%`}></i></span><strong>{b.sold}/{b.total}</strong></span> : <span class="tx-pill cream">Void</span>}</td>
+              <td>{b.total ? <span class:list={['tx-bar', { full: b.sold === b.total }]}><span><i style={`width:${Math.round(b.sold / b.total * 100)}%`}></i></span><strong>{b.sold}/{b.total}</strong></span> : <span class="tx-pill cream">Void</span>}{b.mix && <small>{b.mix}</small>}</td>
               <td style="font-size:14px">{b.buyers} of {b.sold}{b.buyers < b.sold && <span class="tx-missing"> · {b.sold - b.buyers} missing</span>}</td>
               <td style="font-size:14px">{b.printed_at ? stamp(b.printed_at, false).split(',')[0] : <span class="tx-pill orange">Not printed</span>}</td>
               <td class="acts">
@@ -97,7 +118,7 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
       <tbody>{latest.map((o) => (
         <tr>
           <td><strong style="display:block">{o.name}</strong><small>{o.email}</small></td>
-          <td style="font-weight:700">{o.qty} · <span style="font-weight:500">#{ranges(o.nums)}</span></td>
+          <td style="font-weight:700">{o.mix ? <>{o.mix}<small style="font-weight:500">#{ranges(o.nums)}</small></> : <>{o.qty} · <span style="font-weight:500">#{ranges(o.nums)}</span></>}</td>
           <td>{o.seller ?? '—'}</td>
           <td style="font-size:14px">{stamp(o.paid_at ?? o.created_at, false)}</td>
           <td style="font-weight:800">{o.status === 'refunded' ? <span class="tx-pill cream">Refunded</span> : <>{money(o.amount)} <span class="tx-pill green">Card</span>{o.refunded > 0 && <small>{money(o.refunded)} refunded</small>}</>}</td>
@@ -112,7 +133,7 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
       <tbody>{allOrders.map((o) => (
         <tr data-q={`${o.name} ${o.email} ${o.phone} ${o.seller ?? ''} ${o.nums.map(no4).join(' ')}`.toLowerCase()}>
           <td><strong style="display:block">{o.name}</strong><small>{o.email}{o.phone && ` · ${o.phone}`}</small></td>
-          <td style="font-weight:700">{o.qty} · <span style="font-weight:500">#{ranges(o.nums)}</span></td>
+          <td style="font-weight:700">{o.mix ? <>{o.mix}<small style="font-weight:500">#{ranges(o.nums)}</small></> : <>{o.qty} · <span style="font-weight:500">#{ranges(o.nums)}</span></>}</td>
           <td>{o.seller ?? '—'}</td>
           <td style="font-size:14px">{stamp(o.paid_at ?? o.created_at, false)}</td>
           <td style="font-weight:800">{o.status === 'refunded' ? <span class="tx-pill cream">Refunded</span> : <>{money(o.amount)} <span class="tx-pill green">Card</span>{o.refunded > 0 && <small>{money(o.refunded)} refunded</small>}</>}</td>
@@ -123,11 +144,12 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
 
   <div data-panel="all" hidden style="margin-top:18px">
     {all.length ? <div class="tx-scroll"><table class="tx-table">
-      <thead><tr><th>No.</th><th>Code</th><th>Status</th><th>Buyer</th><th>From</th><th>Issued</th></tr></thead>
+      <thead><tr><th>No.</th><th>Code</th>{several && <th>Type</th>}<th>Status</th><th>Buyer</th><th>From</th><th>Issued</th></tr></thead>
       <tbody>{all.map((t) => (
-        <tr data-q={`${no4(t.no)} ${t.code} ${showCode(t.code)} ${t.buyer_name} ${t.buyer_contact} ${t.seller ?? ''}`.toLowerCase()}>
+        <tr data-q={`${no4(t.no)} ${t.code} ${showCode(t.code)} ${t.buyer_name} ${t.buyer_contact} ${t.seller ?? ''} ${t.type_name ?? ''}`.toLowerCase()}>
           <td class="num">{no4(t.no)}</td>
           <td style="font-family:ui-monospace,Menlo,monospace;font-weight:800;letter-spacing:.06em">{showCode(t.code)}</td>
+          {several && <td>{t.type_name ?? '—'}{t.price != null && t.type_name && <small>{money(t.price)}</small>}</td>}
           <td>{statusOf(t)}{t.checked_in_at && <small>{stamp(t.checked_in_at, false)}</small>}</td>
           <td>{t.buyer_name || <span class="tx-missing">{t.sold_at ? 'No buyer on file' : '—'}</span>}{t.buyer_contact && <small>{t.buyer_contact}</small>}</td>
           <td>{t.order_id ? `Online${t.seller ? ` · ${shortName(t.seller)}` : ''}` : `Block ${t.letter} · ${shortName(t.seller)}`}{t.paid_by && <small>{t.paid_by === 'card' ? 'Card' : t.paid_by === 'check' ? 'Check' : 'Cash'}</small>}</td>

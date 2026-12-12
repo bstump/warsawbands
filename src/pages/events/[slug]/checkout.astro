@@ -5,7 +5,7 @@ import Layout from '../../../layouts/Layout.astro';
 import Header from '../../../components/Header.astro';
 import '../../../styles/tickets.css';
 import { icon } from '../../../lib/icons';
-import { getTicketEventBySlug, onlineStatus, guardedStudentByCode, createOrder, money, shortName } from '../../../lib/tickets';
+import { getTicketEventBySlug, onlineStatus, guardedStudentByCode, createOrder, pickQty, money, shortName } from '../../../lib/tickets';
 import { fmtShort, fmtDow } from '../../../lib/format';
 import { overLimit, clientIp } from '../../../lib/ratelimit';
 
@@ -13,14 +13,16 @@ const e = await getTicketEventBySlug(Astro.params.slug!);
 if (!e || !e.tix_on) return Astro.rewrite('/404');
 const status = await onlineStatus(e);
 const q = Astro.url.searchParams;
-let qty = Math.max(1, Math.min(20, Number(q.get('qty')) || 1));
+// q<type id>=<count> for each ticket type (an old ?qty= link counts as the first type).
+let qty = pickQty((k) => q.get(k), status.priced);
+if (!Object.values(qty).some(Boolean) && status.priced[0]) qty[status.priced[0].id] = Math.max(1, Math.min(20, Number(q.get('qty')) || 1));
 let sellerCode = (q.get('seller') ?? '').replace(/\D/g, '');
 let name = '', email = '', phone = '', error = '';
 
 if (Astro.request.method === 'POST') {
   const fd = await Astro.request.formData();
   name = String(fd.get('name') ?? ''); email = String(fd.get('email') ?? ''); phone = String(fd.get('phone') ?? '');
-  qty = Math.max(1, Math.min(20, Number(fd.get('qty')) || 1)); sellerCode = String(fd.get('seller') ?? '').replace(/\D/g, '');
+  qty = pickQty((k) => (fd.get(k) as string | null), status.priced); sellerCode = String(fd.get('seller') ?? '').replace(/\D/g, '');
   try {
     if (await overLimit('RL_FORM', `checkout:${clientIp(Astro.request)}`)) throw new Error('Too many orders from here in a minute. Wait a minute, then try again.');
     const credit = sellerCode ? (await guardedStudentByCode(sellerCode, Astro.request)).student : null;
@@ -30,8 +32,9 @@ if (Astro.request.method === 'POST') {
   } catch (x) { error = (x as Error).message; }
 }
 const student = sellerCode ? (await guardedStudentByCode(sellerCode, Astro.request)).student : null;
-if (status.left !== null) qty = Math.min(qty, Math.max(1, status.left));
-const total = qty * e.tix_price;
+const lines = status.priced.filter((t) => qty[t.id] > 0).map((t) => ({ t, q: qty[t.id], sum: qty[t.id] * t.price }));
+const count = lines.reduce((n, l) => n + l.q, 0);
+const total = lines.reduce((n, l) => n + l.sum, 0);
 const day = `${fmtDow(e.date)}, ${fmtShort(e.date).replace(/, \d{4}$/, '')}`;
 ---
 <Layout title={`Tickets · ${e.title}`} description={`Buy tickets for ${e.title}.`}>
@@ -43,11 +46,21 @@ const day = `${fmtDow(e.date)}, ${fmtShort(e.date).replace(/, \d{4}$/, '')}`;
       <p class="tx-err" style="margin-top:16px">{status.soldOut ? 'Sorry, this event is sold out.' : 'Online ticket sales are closed for this event.'}</p>
     ) : (
     <form method="post" class="tx-stack" style="margin-top:16px">
-      <div class="tx-card" style="display:flex;justify-content:space-between;align-items:center;gap:12px">
-        <span><strong style="display:block">{qty} × {e.tix_name || `${e.title} ticket`}</strong><span style="font-size:13px;color:#5a4b3c">{day}{student ? ` · Counts for ${shortName(student.name)}` : ''}</span></span>
-        <span class="tx-display" style="font-size:30px">{money(total)}</span>
-      </div>
-      <input type="hidden" name="qty" value={qty}><input type="hidden" name="seller" value={student?.code ?? ''}>
+      {lines.length > 1 ? (
+        <div class="tx-card tx-lines" style="padding-bottom:10px">
+          <strong style="display:block">{e.title} tickets</strong>
+          <span style="display:block;font-size:13px;color:#5a4b3c;margin-bottom:8px">{day}{student ? ` · Counts for ${shortName(student.name)}` : ''}</span>
+          {lines.map((l) => <div class="tx-line"><span><strong>{l.q} ×</strong> {l.t.name}</span><strong style="font-variant-numeric:tabular-nums">{money(l.sum)}</strong></div>)}
+          <div class="tx-line-total"><span>Total</span><span class="tx-display" style="font-size:30px">{money(total)}</span></div>
+        </div>
+      ) : (
+        <div class="tx-card" style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+          <span><strong style="display:block">{count} × {lines[0]?.t.name ?? 'ticket'}</strong><span style="font-size:13px;color:#5a4b3c">{day}{student ? ` · Counts for ${shortName(student.name)}` : ''}</span></span>
+          <span class="tx-display" style="font-size:30px">{money(total)}</span>
+        </div>
+      )}
+      {lines.map((l) => <input type="hidden" name={`q${l.t.id}`} value={l.q}>)}
+      <input type="hidden" name="seller" value={student?.code ?? ''}>
       {error && <p class="tx-err" role="alert">{error}</p>}
       <div class="tx-stack" style="margin-top:6px">
         <label class="tx-field">Your name<input name="name" required autocomplete="name" value={name}></label>

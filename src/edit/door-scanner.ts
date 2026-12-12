@@ -4,7 +4,7 @@
    ticket prints its issued time, so staff can tell a ticket that's simply newer than the saved list. */
 import jsQR from 'jsqr';
 
-interface T { code: string; no: number; name: string; seller: string; source: 'online' | 'block'; block: string | null; sold: boolean; issued: string; in: string | null; void: boolean; part: string }
+interface T { code: string; no: number; name: string; seller: string; source: 'online' | 'block'; block: string | null; sold: boolean; issued: string; in: string | null; void: boolean; part: string; type?: string }
 type Q = { code: string; at: string; force: boolean };
 const GREEN = { card: '#123A24', icon: '#2FBF71', text: '#CFF3DD' };
 const AMBER = { card: '#3A2A08', icon: '#FFB23F', text: '#FFE2AE' };
@@ -24,8 +24,9 @@ export function initScanner() {
   const $ = <E extends HTMLElement>(s: string) => document.querySelector<E>(s)!;
   const video = $<HTMLVideoElement>('video'), canvas = $<HTMLCanvasElement>('canvas'), card = $('[data-card]'), hint = $('[data-hint]');
   let list: T[] = [], listAt: Date | null = null, online = navigator.onLine, muted = false;
+  let types: { id: number; name: string }[] = [];
   let queue: Q[] = JSON.parse(localStorage.getItem(QKEY) || '[]');
-  try { const saved = JSON.parse(localStorage.getItem(KEY) || 'null'); if (saved) { list = saved.tickets; listAt = new Date(saved.at); } } catch {}
+  try { const saved = JSON.parse(localStorage.getItem(KEY) || 'null'); if (saved) { list = saved.tickets; listAt = new Date(saved.at); types = saved.types ?? []; } } catch {}
 
   /* sounds (browsers allow audio only after a tap; Start scanning counts) */
   let ctx: AudioContext | null = null;
@@ -49,14 +50,14 @@ export function initScanner() {
     const when = listAt ? `List updated ${dayClock(listAt)}` : 'No saved list yet';
     $('[data-sync]').textContent = online ? `${when}${queue.length ? ` · syncing ${queue.length}` : ''}` : `Offline · ${when}${queue.length ? ` · ${queue.length} to sync` : ''}`;
   };
-  const saveList = () => { localStorage.setItem(KEY, JSON.stringify({ at: listAt?.toISOString(), tickets: list })); drawBar(); };
+  const saveList = () => { localStorage.setItem(KEY, JSON.stringify({ at: listAt?.toISOString(), tickets: list, types })); drawBar(); };
   const saveQueue = () => { localStorage.setItem(QKEY, JSON.stringify(queue)); drawBar(); };
 
   async function refresh() {
     try {
       const r = await fetch(`/api/scan?event=${eventId}`, { cache: 'no-store' });
       if (r.status === 401) { $('[data-sync]').textContent = 'Signed out. Sign in again to sync.'; return; }
-      const d = await r.json() as { at: string; tickets: T[] }; list = d.tickets; listAt = new Date(d.at); online = true;
+      const d = await r.json() as { at: string; tickets: T[]; types?: { id: number; name: string }[] }; list = d.tickets; listAt = new Date(d.at); types = d.types ?? []; online = true;
       for (const q of queue) { const t = list.find((x) => x.code === q.code); if (t && !t.in) t.in = q.at; }
       saveList();
     } catch { online = false; drawBar(); }
@@ -88,12 +89,30 @@ export function initScanner() {
     card.setAttribute('role', 'status');
   };
   const clear = () => { card.hidden = true; hint.hidden = false; showing = false; };
+  const kind = (t: T) => (types.length > 1 && t.type ? t.type : '');
   const metaOf = (t: T) => t.source === 'online'
-    ? [t.part, `No. ${no4(t.no)}`, 'Online', t.seller ? short(t.seller) : ''].filter(Boolean).join(' · ')
-    : `No. ${no4(t.no)} · Block ${t.block ?? '?'} · sold by ${t.seller || 'no student'}`;
+    ? [kind(t), t.part, `No. ${no4(t.no)}`, 'Online', t.seller ? short(t.seller) : ''].filter(Boolean).join(' · ')
+    : [kind(t), `No. ${no4(t.no)} · Block ${t.block ?? '?'} · sold by ${t.seller || 'no student'}`].filter(Boolean).join(' · ');
   const whoOf = (t: T) => t.name || 'Paper ticket, no buyer on file';
 
-  const admitted = (t: T) => { show(GREEN, CHECK, 'Admitted', whoOf(t), metaOf(t)); play('ok'); clearTimer = window.setTimeout(clear, 2500); };
+  const admitted = (t: T) => {
+    // A paper ticket whose sale was never recorded has no type yet: the volunteer taps the box ticked on the paper.
+    const ask = t.source === 'block' && !t.type && types.length > 1 && navigator.onLine;
+    show(GREEN, CHECK, 'Admitted', whoOf(t), metaOf(t), ask
+      ? `<div class="acts kinds"><span>Which kind is ticked on it?</span>${types.map((y) => `<button type="button" class="b-white" data-kind="${y.id}">${esc(y.name)}</button>`).join('')}<button type="button" class="b-orange" data-next>Skip</button></div>`
+      : '');
+    play('ok');
+    if (!ask) { clearTimer = window.setTimeout(clear, 2500); return; }
+    card.querySelector('[data-next]')!.addEventListener('click', clear);
+    card.querySelectorAll<HTMLButtonElement>('[data-kind]').forEach((b) => b.addEventListener('click', async () => {
+      card.querySelectorAll<HTMLButtonElement>('.acts button').forEach((x) => (x.disabled = true));
+      try {
+        const r = await fetch('/api/scan', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ event: eventId, code: t.code, type: Number(b.dataset.kind) }) });
+        if (r.ok) { t.type = types.find((y) => y.id === Number(b.dataset.kind))?.name; t.sold = true; saveList(); }
+      } catch { /* offline: the ticket stays without a type */ }
+      clear();
+    }));
+  };
   const already = (t: T, at: string) => {
     show(AMBER, WARN, 'Already used', whoOf(t), `No. ${no4(t.no)} · scanned at ${clock(utc(at))}${t.seller ? ` · ${short(t.seller)}` : ''}`,
       '<div class="acts"><button type="button" class="b-white" data-force>Let in anyway</button><button type="button" class="b-orange" data-next>Next</button></div>');

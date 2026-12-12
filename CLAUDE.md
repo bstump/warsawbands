@@ -107,6 +107,13 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   a smaller gift gets as many tickets as it covers), issues tickets and emails the link to `/tickets/<token>`. Refunds are done in GiveButter; its refund webhook voids the tickets (a partial refund voids only what it no longer
   covers, unused tickets first; each refund counts once, migration `0007_ticket_refunds.sql`).
   A student's share link `/events/<slug>?seller=<code>` credits the sale to them.
+- **Ticket types** (Adult, Child, … up to 6; migration `0009_ticket_types.sql`, table `ticket_types`): edited in the event's
+  Tickets section (left half of the settings box; right half is selling online). Mockups: canvas page "Tickets", row
+  "Proposal — ticket types" (Bobbie approved). Paper blocks have no type: students pick the mix when recording a sale on
+  `/sell` (each printed ticket has a tick box per type); editors set it in a block's Sales dialog; the door scanner asks
+  for a paper ticket sold but never recorded. Each ticket keeps the price it sold for (`tickets.price`); orders keep
+  `items` JSON. Free types are paper-only (GiveButter needs an amount). An underpaid order gets the tickets the money
+  covers, dearest first; a partial refund keeps checked-in tickets first. `events.tix_price`/`tix_name` are unused leftovers.
 - **Security:** seller codes (6 digits) are guarded by an exact D1 count of wrong tries (`guard_fails`, migration 0008:
   15 per visitor, 150 site-wide per 15 min) via `guardedStudentByCode`. The `/sell` cookie is a signed student id
   (key in setting `seller_key`), not the code. `/sell` never sends ticket codes to the page (camera lookups ask the server).
