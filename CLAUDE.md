@@ -60,6 +60,9 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
 - `sanitize.ts` drops raw-text tags (xmp, plaintext, noembed, …) with their content and decodes entities before checking links.
 - Rate limits: Workers rate-limit bindings `RL_GUESS` / `RL_FORM` (`src/lib/ratelimit.ts`) on login and the contact form.
   They're approximate (bursts get through), so don't rely on them for short codes.
+- Contact form uses Cloudflare Turnstile, invisible mode (`src/lib/turnstile.ts`): site key is a var in `wrangler.jsonc`, secret is the
+  Worker secret `TURNSTILE_SECRET_KEY` (skipped if unset). `.dev.vars` has the always-pass test keys. Invisible mode requires the
+  privacy policy's "Spam Protection" paragraph linking Cloudflare's Turnstile Privacy Addendum (keep it).
 - Security headers are set in `src/middleware.ts` (no framing, nosniff, Referrer-Policy, HSTS).
 
 ## Content decisions Bobbie made

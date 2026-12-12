@@ -6,6 +6,9 @@ import { getContacts, splitEmails } from '../lib/contacts';
 import { sendMail } from '../lib/mail';
 import { contactEmail } from '../lib/emails';
 import { overLimit, clientIp } from '../lib/ratelimit';
+import { turnstileSiteKey, turnstileOk } from '../lib/turnstile';
+
+const siteKey = turnstileSiteKey();
 
 const [page, contacts, site] = await Promise.all([getPage('system', 'contact'), getContacts(), getSetting('site', DEFAULT_SITE)]);
 const departments = contacts.map((c) => ({ slug: c.id, title: c.name, emails: splitEmails(c.emails) }));
@@ -25,6 +28,7 @@ if (Astro.request.method === 'POST') {
   if (f.get('website')) status = 'ok'; // honeypot: pretend success for bots
   else if (!started || Date.now() - started < 2500) status = 'ok'; // sent too fast (or not from our form): a bot
   else if (await overLimit('RL_FORM', `contact:${clientIp(Astro.request)}`)) { status = 'err'; errMsg = 'You’ve sent several messages in a row. Please wait a minute, then try again.'; }
+  else if (!(await turnstileOk(String(f.get('cf-turnstile-response') ?? ''), clientIp(Astro.request)))) { status = 'err'; errMsg = 'We couldn’t confirm the message came from a person. Please try sending it again.'; }
   else if (!dept) { status = 'err'; errMsg = 'Please choose a department.'; }
   else if (!values.name || !/^[^\s@"<>()[\]\\,;:]+@[^\s@"<>()[\]\\,;:]+\.[^\s@"<>()[\]\\,;:]+$/.test(values.email) || !values.message) { status = 'err'; errMsg = 'Please fill in your name, a valid email, and a message.'; }
   else {
@@ -57,7 +61,7 @@ const mapSrc = `https://www.google.com/maps?q=${encodeURIComponent(site.address.
         {status === 'ok' ? (
           <p class="note ok" role="status">Thanks! Your message was sent. We’ll get back to you soon.</p>
         ) : (
-          <form method="post" style="display:flex;flex-direction:column;gap:18px">
+          <form method="post" id="contact-form" style="display:flex;flex-direction:column;gap:18px">
             {status === 'err' && <p class="note err" role="alert">{errMsg}</p>}
             <label class="field">Department
               <select name="dept" required>
@@ -73,6 +77,7 @@ const mapSrc = `https://www.google.com/maps?q=${encodeURIComponent(site.address.
             <label class="field">Message<textarea name="message" rows="6" required>{values.message}</textarea></label>
             <div class="hp" aria-hidden="true"><label>Leave this empty<input name="website" tabindex="-1" autocomplete="off" /></label></div>
             <input type="hidden" name="t" id="cf-t" />
+            {siteKey && <div class="cf-turnstile" data-sitekey={siteKey} data-action="contact" data-callback="wbTurnstileDone" data-error-callback="wbTurnstileDone" data-refresh-expired="auto"></div>}
             <button class="btn btn-ink" type="submit" style="align-self:flex-start">Send message</button>
           </form>
         )}
@@ -86,7 +91,26 @@ const mapSrc = `https://www.google.com/maps?q=${encodeURIComponent(site.address.
     </div>
   </section>
 </Layout>
+{siteKey && <script is:inline src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>}
 <script>
   const t = document.getElementById('cf-t') as HTMLInputElement | null;
   if (t) t.value = String(Date.now());
+
+  // Invisible Turnstile: its token comes in a moment after the page loads. If the visitor clicks
+  // Send before then, wait for the token and send it then (or after 8 s; the server says if it failed).
+  const form = document.getElementById('contact-form') as HTMLFormElement | null;
+  let waiting = false;
+  const send = () => { if (waiting && form) { waiting = false; form.submit(); } };
+  (window as unknown as { wbTurnstileDone: () => void }).wbTurnstileDone = send;
+  form?.addEventListener('submit', (ev) => {
+    if (!form.querySelector('.cf-turnstile')) return;
+    const tok = form.querySelector<HTMLInputElement>('[name="cf-turnstile-response"]');
+    if (tok?.value) return;
+    ev.preventDefault();
+    if (waiting) return;
+    waiting = true;
+    const btn = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+    if (btn) { btn.disabled = true; btn.textContent = 'Sending…'; }
+    setTimeout(send, 8000);
+  });
 </script>
