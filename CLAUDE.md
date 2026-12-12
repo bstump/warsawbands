@@ -90,7 +90,7 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
 - Not done yet:
   1. Onboard `warsawbands.org` in Cloudflare Email Service so contact/invite emails send. If deploy fails because email
      isn't set up, temporarily remove the `send_email` line from `wrangler.jsonc`.
-  2. First deploy: `npm run deploy` (also applies D1 migrations remotely).
+  2. Pushing to `main` deploys warsawbands.org automatically (Cloudflare builds from GitHub); `npm run deploy` is only for a manual deploy.
 - Possible follow-ups: make hide/delete/reorder wait for Publish; a real map embed key if Google's keyless embed is ever blocked.
 
 ## Ticket sales (branch `tickets`, a proposal; not on main)
