@@ -256,15 +256,27 @@ export async function makeBlocks(eventId: number, studentIds: number[], perStude
   if (start !== undefined && start < (await nextNo(eventId))) throw new Error(`Numbers up to #${no4((await nextNo(eventId)) - 1)} are already used.`);
   const total = studentIds.length * perStudent;
   if (e.tix_limit && (await issuedCount(eventId)) + total > e.tix_limit) throw new Error(`That’s more than the ${e.tix_limit} tickets set for this event.`);
-  const plan = await blockPlan(eventId, studentIds, perStudent, start);
-  const ids: number[] = [];
-  for (const p of plan) {
-    const r = await DB().prepare('INSERT INTO ticket_blocks (event_id, letter, student_id, first_no, last_no) VALUES (?,?,?,?,?)')
-      .bind(eventId, p.letter, p.student_id, p.first_no, p.last_no).run();
-    const blockId = Number(r.meta.last_row_id); ids.push(blockId);
-    await insertTickets(eventId, p.first_no, perStudent, { block_id: blockId, seller_id: p.student_id });
+  // All the blocks and their tickets go in as one batch (one transaction): all or nothing. If an online order takes
+  // the same numbers at that moment, the batch is refused (numbers are unique per event); plan again and retry.
+  for (let attempt = 1; ; attempt++) {
+    const plan = await blockPlan(eventId, studentIds, perStudent, start);
+    const stmts = plan.flatMap((p) => [
+      DB().prepare('INSERT INTO ticket_blocks (event_id, letter, student_id, first_no, last_no) VALUES (?,?,?,?,?)').bind(eventId, p.letter, p.student_id, p.first_no, p.last_no),
+      DB().prepare(`INSERT INTO tickets (event_id, no, code, block_id, seller_id, issued_at)
+          SELECT ?, ? + CAST(key AS INTEGER), value, (SELECT id FROM ticket_blocks WHERE event_id = ? AND first_no = ? ORDER BY id DESC LIMIT 1), ?, ? FROM json_each(?)`)
+        .bind(eventId, p.first_no, eventId, p.first_no, p.student_id, nowSql(), JSON.stringify(Array.from({ length: perStudent }, randomCode))),
+    ]);
+    try {
+      await DB().batch(stmts);
+    } catch (err) {
+      const clash = /UNIQUE[^]*tickets\.(no|event_id|code)/i.test(String(err));
+      if (!clash || attempt >= 4) throw err;
+      if (start !== undefined && /tickets\.(no|event_id)/i.test(String(err))) throw new Error('Those numbers were just taken (tickets sold online at the same moment). Try again with a later starting number.');
+      continue;
+    }
+    const { results } = await DB().prepare(`SELECT id FROM ticket_blocks WHERE event_id = ? AND first_no IN (${plan.map(() => '?').join(',')}) ORDER BY first_no`).bind(eventId, ...plan.map((p) => p.first_no)).all<{ id: number }>();
+    return results.map((r) => r.id);
   }
-  return ids;
 }
 export async function reassignBlock(blockId: number, studentId: number) {
   await DB().batch([
@@ -391,17 +403,29 @@ export async function fulfillOrder(orderId: number, gbTid: string | null) {
   const o = await DB().prepare('SELECT * FROM ticket_orders WHERE id = ?').bind(orderId).first<Order>();
   if (!o || o.status !== 'pending') return o;
   const t = nowSql();
-  // Only the first of two deliveries arriving together gets past this (it flips pending → paid); the other stops here.
-  const r = await DB().prepare("UPDATE ticket_orders SET status = 'paid', paid_at = ?, gb_tid = COALESCE(?, gb_tid) WHERE id = ? AND status = 'pending'").bind(t, gbTid, orderId).run();
-  if (!r.meta.changes) return { ...o, status: 'paid' as const };
-  if (!(await orderTickets(orderId)).length) {
-    const items = parseItems(o);
-    const list = items.length ? items : [{ t: 0, q: o.qty, p: o.qty ? Math.round(o.amount / o.qty) : 0 }];
-    for (const it of list) {
-      await insertTickets(o.event_id, await nextNo(o.event_id), it.q, { order_id: o.id, seller_id: o.seller_id, buyer_name: o.name, buyer_contact: o.phone || o.email, paid_by: 'card', sold_at: t, type_id: it.t || null, price: it.p });
-    }
+  const items = parseItems(o);
+  const each = (items.length ? items : [{ t: 0, q: o.qty, p: o.qty ? Math.round(o.amount / o.qty) : 0 }]).flatMap((it) => Array<Item>(it.q).fill(it));
+  // One batch = one transaction, so it all happens or none of it does, and webhooks arriving together take turns:
+  // - pending → paid, then each ticket is numbered inside the database (highest number + 1) as it goes in, so two
+  //   orders paid at the same moment never get the same numbers;
+  // - each insert only runs while the order has fewer tickets than it should, so a second delivery of the same
+  //   payment adds nothing;
+  // - if anything fails, the order stays pending and GiveButter's retry issues the tickets.
+  const batch = () => [
+    DB().prepare("UPDATE ticket_orders SET status = 'paid', paid_at = ?, gb_tid = COALESCE(?, gb_tid) WHERE id = ? AND status = 'pending'").bind(t, gbTid, orderId),
+    ...each.map((it, i) => DB().prepare(`INSERT INTO tickets (event_id, no, code, order_id, seller_id, buyer_name, buyer_contact, paid_by, sold_at, issued_at, type_id, price)
+        SELECT ?, (SELECT COALESCE(MAX(no), 0) + 1 FROM tickets WHERE event_id = ?), ?, ?, ?, ?, ?, 'card', ?, ?, ?, ?
+        WHERE (SELECT COUNT(*) FROM tickets WHERE order_id = ?) < ?`)
+      .bind(o.event_id, o.event_id, randomCode(), o.id, o.seller_id, o.name, o.phone || o.email, t, t, it.t || null, it.p, o.id, i + 1)),
+  ];
+  // A clash on a random ticket code (very unlikely): fresh codes, try again. Anything else fails the webhook, to be retried.
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const [flip] = await DB().batch(batch());
+      // `issued`: this call is the one that marked it paid (so it alone sends the tickets email).
+      return { ...o, status: 'paid' as const, paid_at: t, issued: (flip.meta.changes ?? 0) > 0 };
+    } catch (err) { if (attempt >= 3 || !/UNIQUE[^]*tickets\.code/i.test(String(err))) throw err; }
   }
-  return { ...o, status: 'paid' as const, paid_at: t };
 }
 /** Remember GiveButter ids that point at an order (the payment and its sub-transactions), for refunds. */
 export async function linkGbIds(orderId: number, ids: string[]) {

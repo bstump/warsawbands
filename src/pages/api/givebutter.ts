@@ -129,12 +129,14 @@ export const POST: APIRoute = async ({ request, url }) => {
     const seller = sellerCode(tx);
     const st = seller ? await studentByCode(seller) : null;
     const name = `${tx.first_name ?? ''} ${tx.last_name ?? ''}`.trim() || email || 'GiveButter buyer';
-    const r = await DB().prepare('INSERT INTO ticket_orders (event_id, token, name, email, phone, qty, amount, seller_id, created_at, items) VALUES (?,?,?,?,?,?,?,?,?,?)')
-      .bind(ev.id, crypto.randomUUID().replace(/-/g, ''), name, email, String(tx.phone ?? ''), n, paid, st?.id ?? null, nowSql(), JSON.stringify([{ t: type.id, q: n, p: type.price }])).run();
+    // Saved with GiveButter's transaction id (unique), so a second delivery arriving at the same moment can't make a second order.
+    const r = await DB().prepare('INSERT OR IGNORE INTO ticket_orders (event_id, token, name, email, phone, qty, amount, seller_id, created_at, items, gb_tid) VALUES (?,?,?,?,?,?,?,?,?,?,?)')
+      .bind(ev.id, crypto.randomUUID().replace(/-/g, ''), name, email, String(tx.phone ?? ''), n, paid, st?.id ?? null, nowSql(), JSON.stringify([{ t: type.id, q: n, p: type.price }]), tid).run();
+    if (!r.meta.changes) return ok('already done');
     orderId = Number(r.meta.last_row_id);
   }
   const o = await fulfillOrder(orderId, tid);
   await linkGbIds(orderId, [tid, ...(tx.transactions ?? []).map((t) => String(t.id ?? ''))]);
-  if (o?.token && email) await sendTicketEmail(o.token, url.origin);
+  if (o && 'issued' in o && o.issued && o.token && o.email) await sendTicketEmail(o.token, url.origin);
   return ok();
 };

@@ -117,7 +117,11 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   covers, dearest first; a partial refund keeps checked-in tickets first. `events.tix_price`/`tix_name` are unused leftovers.
 - **Security:** seller codes (6 digits) are guarded by an exact D1 count of wrong tries (`guard_fails`, migration 0008:
   15 per visitor, 150 site-wide per 15 min) via `guardedStudentByCode`.
-  Webhook tickets are capped by the money paid; `fulfillOrder` flips pending → paid atomically.
+  Webhook tickets are capped by the money paid. `fulfillOrder` marks the order paid and inserts its tickets in ONE
+  D1 batch (a transaction), numbering each ticket inside the insert (MAX(no)+1), so webhooks arriving together never
+  share numbers, a repeated delivery adds nothing, and a failure leaves the order pending for GiveButter's retry.
+  `makeBlocks` is one batch too and re-plans if an online sale took the numbers. Direct GiveButter buys are saved with
+  their `gb_tid` so duplicates can't make a second order. Covered by `tests/tickets-concurrency.test.mjs`.
 - **Door:** `/events/<slug>/scan` (editors) reads QR codes with the camera (jsQR). The ticket list is saved on the phone, so it keeps
   working offline; check-ins queue and sync later. The bar shows when the list was last updated. Printable door list too (Bobbie had the spreadsheet download removed).
 - **Proposal Worker:** wrangler env `tickets` → `warsawbands-tickets` on workers.dev with its own D1 copy (`warsawbands-tickets`), no
@@ -125,5 +129,9 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
 
 ## Working with Bobbie
 
+- **Standing rule (Bobbie, Dec 12, 2026): every new feature gets tests**, saved in `tests/` (`*.test.mjs`, Node's
+  built-in test runner). Run `npm test` before pushing. Tests run against the local dev server and local D1 (starts
+  `astro dev --background` if it isn't running) and make and remove their own data via `tests/helpers/local.mjs`
+  (`makeFixture`/`cleanup`: a tagged test event, students and admin sign-in), so they never touch real data.
 - Work on `main` (Bobbie doesn't want a separate branch). Bobbie commits/pushes from VS Code.
 - Keep the mockups and the built site in sync when the design changes.
