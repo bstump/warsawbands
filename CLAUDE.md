@@ -97,7 +97,7 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
 
 - Mockups: canvas page "Tickets" (Bobbie approved them; follow them exactly, the door scanner may differ).
 - Turned on per event in the editors' **Tickets** section on the event page (`src/components/TicketsAdmin.astro`,
-  `src/edit/tickets-admin.ts`); settings save live. Data: migrations `0006`–`0010`, logic in `src/lib/tickets.ts`.
+  `src/edit/tickets-admin.ts`); settings save live. Data: migrations `0006`–`0011`, logic in `src/lib/tickets.ts`.
 - **Paper tickets:** editors make numbered blocks for students (Manage → Students holds the sellers and their 6-digit codes;
   code cards at `/admin/student-cards`). Print sheets `/events/<slug>/tickets/print?block=`, laid out for Avery 5371 perforated business cards (10 per Letter sheet, 3.5″ × 2″, nothing drawn on the perforations), each ticket
   with its own 8-character code + QR and the time it was issued. Editors record who bought paper tickets in a block's Sales dialog.
@@ -117,9 +117,12 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   `/s/remove` forgets it. The buy box fills in the saved code with the student's name and a Change button.
 - **Ticket types** (Adult, Child, … up to 6; migration `0009_ticket_types.sql`, table `ticket_types`): edited in the event's
   Tickets section (left half of the settings box; right half is selling online). Mockups: canvas page "Tickets", row
-  "Proposal — ticket types" (Bobbie approved). Paper blocks have no type (each printed ticket has a tick box per type); editors set it in a
-  block's Sales dialog; the door scanner asks
-  for a paper ticket sold but never recorded. Each ticket keeps the price it sold for (`tickets.price`); orders keep
+  "Proposal — ticket types" (Bobbie approved). **Blocks are made by type** (mockup row "Proposal — ticket blocks made by type", Bobbie approved Dec 13, 2026):
+  Make ticket blocks sets how many of each type every picked student gets (the same mix for all of them; another round
+  for a different mix, e.g. "4 Child for these two"). Each block is one run of numbers grouped by type in the types' order;
+  each ticket gets its `type_id` and `price` when made, and the type is printed on it ("ADULT $12"). The Sales dialog
+  shows the type instead of asking. Migration `0011_block_ticket_types.sql` made older untyped block tickets Adult.
+  (Untyped tickets would still get tick boxes and the scanner's "which kind" question, but none are left.) Each ticket keeps the price it sold for (`tickets.price`); orders keep
   `items` JSON. Each type has **Where it's sold**: Online + paper or Paper only (`ticket_types.online`, migration `0010_paper_only_types.sql`; mockup row "Proposal — paper-only ticket types", Bobbie approved) — e.g. Adult online, Child on paper. Paper-only types stay on printed tickets but are left out of the buy box, checkout and direct GiveButter buys; the buy box names them underneath ("… tickets are sold by band students and at the door"). Free types are always paper only (GiveButter needs an amount); `soldOnline()` in tickets.ts decides. An underpaid order gets the tickets the money
   covers, dearest first; a partial refund keeps checked-in tickets first. `events.tix_price`/`tix_name` are unused leftovers.
 - **Security:** seller codes (6 digits) are guarded by an exact D1 count of wrong tries (`guard_fails`, migration 0008:

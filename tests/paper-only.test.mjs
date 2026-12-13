@@ -79,8 +79,8 @@ test('every type paper only: nothing sold online, and editors and visitors are t
   const pub = await page(`/events/${f.event.slug}`);
   assert.match(pub, /Tickets are sold by band students and at the door\./);
   assert.doesNotMatch(pub, /data-paper-only/);
-  // Printed tickets still list every type.
-  const made = await edit(f, { action: 'tix-blocks', event: f.event.id, students: [f.students[0].id], per: 2 });
+  // Paper-only types are still made and printed on paper tickets (each ticket shows its type).
+  const made = await edit(f, { action: 'tix-blocks', event: f.event.id, students: [f.students[0].id], types: [{ id: adult.id, n: 1 }, { id: child.id, n: 1 }, { id: free.id, n: 1 }] });
   assert.equal(made.status, 200, JSON.stringify(made.body));
   const print = await page(`/events/${f.event.slug}/tickets/print?block=${made.body.blocks[0]}`, f.cookie);
   for (const n of ['Adult', 'Child', 'Under 5']) assert.ok(print.includes(n), `${n} on the printed ticket`);

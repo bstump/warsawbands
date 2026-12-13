@@ -252,11 +252,29 @@ export async function blockPlan(eventId: number, studentIds: number[], perStuden
   const { n } = (await DB().prepare('SELECT COUNT(*) AS n FROM ticket_blocks WHERE event_id = ?').bind(eventId).first<{ n: number }>())!;
   return studentIds.map((sid, i) => ({ student_id: sid, letter: LETTERS(n + i), first_no: first + i * perStudent, last_no: first + (i + 1) * perStudent - 1 }));
 }
-export async function makeBlocks(eventId: number, studentIds: number[], perStudent: number, start?: number) {
+/** How many tickets of each type every student's block gets, e.g. [{type_id: adult, n: 15}, {type_id: child, n: 10}]. */
+export type BlockMix = { type_id: number; n: number }[];
+/** Check a block mix against the event's types: known types only, in the types' order, none at 0. A plain number is
+ *  that many tickets of the first type. */
+export async function cleanMix(eventId: number, mix: BlockMix | number) {
+  const types = await listTypes(eventId);
+  if (!types.length) throw new Error('Add a ticket type first.');
+  const want = typeof mix === 'number' ? [{ type_id: types[0].id, n: mix }] : mix;
+  for (const m of want) {
+    if (!types.some((t) => t.id === Number(m.type_id))) throw new Error('That ticket type is gone. Reload the page and try again.');
+    if (!(Number.isInteger(Number(m.n)) && Number(m.n) >= 0 && Number(m.n) <= 500)) throw new Error('Use a number from 0 to 500 for each ticket type.');
+  }
+  const out = types.map((t) => ({ type: t, n: want.filter((m) => Number(m.type_id) === t.id).reduce((k, m) => k + Number(m.n), 0) })).filter((m) => m.n > 0);
+  const per = out.reduce((k, m) => k + m.n, 0);
+  if (!(per >= 1 && per <= 500)) throw new Error('Tickets per student: use a total from 1 to 500.');
+  return { mix: out, per };
+}
+export async function makeBlocks(eventId: number, studentIds: number[], perOrMix: number | BlockMix, start?: number) {
   const e = await getTicketEvent(eventId);
   if (!e) throw new Error('Event not found.');
   if (!studentIds.length) throw new Error('Pick at least one student.');
-  if (!(perStudent >= 1 && perStudent <= 500)) throw new Error('Tickets per student: use a number from 1 to 500.');
+  // Each block is numbered in one run, grouped by type in the types' order (Adult #0161–0175, then Child #0176–0185).
+  const { mix, per: perStudent } = await cleanMix(eventId, perOrMix);
   if (start !== undefined && start < (await nextNo(eventId))) throw new Error(`Numbers up to #${no4((await nextNo(eventId)) - 1)} are already used.`);
   const total = studentIds.length * perStudent;
   if (e.tix_limit && (await issuedCount(eventId)) + total > e.tix_limit) throw new Error(`That’s more than the ${e.tix_limit} tickets set for this event.`);
@@ -266,9 +284,9 @@ export async function makeBlocks(eventId: number, studentIds: number[], perStude
     const plan = await blockPlan(eventId, studentIds, perStudent, start);
     const stmts = plan.flatMap((p) => [
       DB().prepare('INSERT INTO ticket_blocks (event_id, letter, student_id, first_no, last_no) VALUES (?,?,?,?,?)').bind(eventId, p.letter, p.student_id, p.first_no, p.last_no),
-      DB().prepare(`INSERT INTO tickets (event_id, no, code, block_id, seller_id, issued_at)
-          SELECT ?, ? + CAST(key AS INTEGER), value, (SELECT id FROM ticket_blocks WHERE event_id = ? AND first_no = ? ORDER BY id DESC LIMIT 1), ?, ? FROM json_each(?)`)
-        .bind(eventId, p.first_no, eventId, p.first_no, p.student_id, nowSql(), JSON.stringify(Array.from({ length: perStudent }, randomCode))),
+      ...mix.map((m, k) => DB().prepare(`INSERT INTO tickets (event_id, no, code, block_id, seller_id, issued_at, type_id, price)
+          SELECT ?, ? + CAST(key AS INTEGER), value, (SELECT id FROM ticket_blocks WHERE event_id = ? AND first_no = ? ORDER BY id DESC LIMIT 1), ?, ?, ?, ? FROM json_each(?)`)
+        .bind(eventId, p.first_no + mix.slice(0, k).reduce((o, x) => o + x.n, 0), eventId, p.first_no, p.student_id, nowSql(), m.type.id, m.type.price, JSON.stringify(Array.from({ length: m.n }, randomCode)))),
     ]);
     try {
       await DB().batch(stmts);
@@ -308,10 +326,12 @@ export async function saveBlockSales(blockId: number, rows: { id: number; name: 
   const types = await listTypes(b.event_id, true), live = types.filter((x) => x.active);
   const t = nowSql();
   await DB().batch(rows.map((r) => {
-    if (!(r.sold || r.name.trim())) return DB().prepare("UPDATE tickets SET buyer_name = '', buyer_contact = '', paid_by = NULL, sold_at = NULL, type_id = NULL, price = NULL WHERE id = ? AND block_id = ? AND checked_in_at IS NULL").bind(r.id, blockId);
+    // Unsold again: the buyer goes, the printed type and price stay.
+    if (!(r.sold || r.name.trim())) return DB().prepare("UPDATE tickets SET buyer_name = '', buyer_contact = '', paid_by = NULL, sold_at = NULL WHERE id = ? AND block_id = ? AND checked_in_at IS NULL").bind(r.id, blockId);
+    // The type is printed on the ticket, so it's kept; only a ticket made without one takes the type picked here.
     const ty = types.find((x) => x.id === Number(r.type_id)) ?? (live.length === 1 ? live[0] : null);
-    return DB().prepare('UPDATE tickets SET buyer_name = ?, buyer_contact = ?, paid_by = ?, sold_at = COALESCE(sold_at, ?), type_id = COALESCE(?, type_id), price = CASE WHEN ? IS NULL THEN price WHEN type_id IS ? THEN COALESCE(price, ?) ELSE ? END WHERE id = ? AND block_id = ?')
-      .bind(r.name.trim().slice(0, 120), r.contact.trim().slice(0, 120), ['cash', 'check', 'card'].includes(r.paid_by) ? r.paid_by : 'cash', t, ty?.id ?? null, ty?.id ?? null, ty?.id ?? null, ty?.price ?? null, ty?.price ?? null, r.id, blockId);
+    return DB().prepare('UPDATE tickets SET buyer_name = ?, buyer_contact = ?, paid_by = ?, sold_at = COALESCE(sold_at, ?), price = CASE WHEN type_id IS NULL THEN ? ELSE COALESCE(price, (SELECT y.price FROM ticket_types y WHERE y.id = tickets.type_id)) END, type_id = COALESCE(type_id, ?) WHERE id = ? AND block_id = ?')
+      .bind(r.name.trim().slice(0, 120), r.contact.trim().slice(0, 120), ['cash', 'check', 'card'].includes(r.paid_by) ? r.paid_by : 'cash', t, ty?.price ?? null, ty?.id ?? null, r.id, blockId);
   }));
 }
 
@@ -543,8 +563,14 @@ export async function listBlocks(eventId: number) {
       (SELECT COUNT(*) FROM tickets t WHERE t.block_id = b.id AND t.void = 0 AND t.sold_at IS NOT NULL AND t.buyer_name != '') AS buyers,
       (SELECT COUNT(*) FROM ticket_blocks b2 WHERE b2.event_id = b.event_id AND b2.student_id = b.student_id AND b2.id <= b.id) AS nth
     FROM ticket_blocks b LEFT JOIN students s ON s.id = b.student_id WHERE b.event_id = ? ORDER BY b.id`).bind(eventId).all<Block & { student: string | null; student_code: string | null; total: number; sold: number; buyers: number; nth: number }>();
-  const m = await mixBy(eventId, 'block_id');
-  return results.map((b) => ({ ...b, mix: m.get(b.id) ?? '' }));
+  // What each block was printed with, by type, and how many of each are sold.
+  const { results: k } = await DB().prepare(`SELECT t.block_id AS b, y.name, COUNT(*) AS total, SUM(t.sold_at IS NOT NULL) AS sold FROM tickets t
+      JOIN ticket_types y ON y.id = t.type_id WHERE t.event_id = ? AND t.void = 0 AND t.block_id IS NOT NULL GROUP BY t.block_id, y.id ORDER BY y.sort, y.id`)
+    .bind(eventId).all<{ b: number; name: string; total: number; sold: number }>();
+  return results.map((b) => {
+    const kinds = k.filter((x) => x.b === b.id).map(({ name, total, sold }) => ({ name, total, sold }));
+    return { ...b, kinds, mix: kinds.map((x) => `${x.total} ${x.name}`).join(' · ') };
+  });
 }
 /** "18 Adult · 7 Child" per block or per order (sold tickets), only for events that use more than one type. */
 async function mixBy(eventId: number, col: 'block_id' | 'order_id') {

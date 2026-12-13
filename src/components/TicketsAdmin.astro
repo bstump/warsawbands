@@ -14,7 +14,7 @@ const several = types.length > 1;
 const priceIn = (c: number) => `$${(c / 100).toFixed(2)}`;
 const soldOf = new Map<number, number>();
 for (const t of all) if (t.sold_at && !t.void && t.type_id) soldOf.set(t.type_id, (soldOf.get(t.type_id) ?? 0) + 1);
-const typesJson = JSON.stringify(types.map((t) => ({ id: t.id, name: t.name, price: t.price, online: t.online })));
+const typesJson = JSON.stringify(types.map((t) => ({ id: t.id, name: t.name, note: t.note, price: t.price, online: t.online })));
 // "Sold online: Adult $12 · Paper only: Child, Under 5" (the same text is redrawn by tickets-admin.ts after a change).
 const esc = (v: string) => v.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 const onl = types.filter(soldOnline), pap = types.filter((t) => !soldOnline(t));
@@ -107,8 +107,10 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
             <tr data-q={`${b.letter} ${b.student ?? ''} ${b.student_code ?? ''} ${no4(b.first_no)} ${no4(b.last_no)}`.toLowerCase()}>
               <td><span class="tx-display" style="font-size:26px">{b.letter}</span></td>
               <td><strong style="display:block">{b.student ?? 'No student'}</strong><small>{b.student_code ? `Seller code ${b.student_code.slice(0, 3)} ${b.student_code.slice(3)}` : ''}{b.nth > 1 ? ` · ${b.nth === 2 ? '2nd' : b.nth === 3 ? '3rd' : `${b.nth}th`} block` : ''}</small></td>
-              <td class="num">#{no4(b.first_no)}–{no4(b.last_no)}</td>
-              <td>{b.total ? <span class:list={['tx-bar', { full: b.sold === b.total }]}><span><i style={`width:${Math.round(b.sold / b.total * 100)}%`}></i></span><strong>{b.sold}/{b.total}</strong></span> : <span class="tx-pill cream">Void</span>}{b.mix && <small>{b.mix}</small>}</td>
+              <td class="num">#{no4(b.first_no)}–{no4(b.last_no)}{(several || b.kinds.length > 1) && b.mix && <small>{b.mix}</small>}</td>
+              <td>{!b.total ? <span class="tx-pill cream">Void</span> : b.kinds.length > 1 ? (
+                <span class="tx-kind-bars">{b.kinds.map((k) => <><span class="k">{k.name}</span><span class:list={['tx-bar', { full: k.sold === k.total }]}><span><i style={`width:${Math.round(k.sold / k.total * 100)}%`}></i></span><strong>{k.sold}/{k.total}</strong></span></>)}</span>
+              ) : <span class:list={['tx-bar', { full: b.sold === b.total }]}><span><i style={`width:${Math.round(b.sold / b.total * 100)}%`}></i></span><strong>{b.sold}/{b.total}</strong></span>}</td>
               <td style="font-size:14px">{b.buyers} of {b.sold}{b.buyers < b.sold && <span class="tx-missing"> · {b.sold - b.buyers} missing</span>}</td>
               <td style="font-size:14px">{b.printed_at ? stamp(b.printed_at, false).split(',')[0] : <span class="tx-pill orange">Not printed</span>}</td>
               <td class="acts">
@@ -121,7 +123,7 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
         </tbody>
       </table></div>
     ) : <div class="tx-empty">No ticket blocks yet. Use <strong>Make ticket blocks</strong> to print numbered tickets for students to sell.</div>}
-    <p class="tx-help"><strong>Sales</strong> opens the block’s ticket list to type in who bought each one (students can do this themselves with their code). <strong>⋯</strong> has Reassign, Take back unsold tickets and Void.</p>
+    <p class="tx-help"><strong>Sales</strong> opens the block’s ticket list to type in who bought each one.{several && ' Each ticket’s type is printed on it, so Sold counts each type against what the block was printed with.'} <strong>⋯</strong> has Reassign, Take back unsold tickets and Void.</p>
     <h3 class="tx-h3"><span class="tx-display">Latest online orders</span><span style="font-size:14px;font-weight:600">(Online orders tab)</span></h3>
     {latest.length ? <div class="tx-scroll"><table class="tx-table">
       <thead><tr><th>Buyer</th><th>Tickets</th><th>Credit to</th><th>When</th><th>Paid</th><th></th></tr></thead>
