@@ -108,6 +108,13 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   a smaller gift gets as many tickets as it covers), issues tickets and emails the link to `/tickets/<token>`. Refunds are done in GiveButter; its refund webhook voids the tickets (a partial refund voids only what it no longer
   covers, unused tickets first; each refund counts once, migration `0007_ticket_refunds.sql`).
   A student's share link `/events/<slug>?seller=<code>` credits the sale to them.
+- **Envelope stickers** (mockups: canvas page "Tickets", rows "Proposal — envelope stickers"; Bobbie approved): "Print envelope
+  stickers" next to "Make ticket blocks" opens `/events/<slug>/tickets/stickers`: one 2″ × 4″ label per student with blocks for
+  that event (10 a Letter sheet, Avery 5163/8163 layout), printed once per event: the event and date, "Buy tickets from", the
+  name as first initial + last name, the seller code, a QR to `/s/<code>` and the printed link. No block info (the QR isn't
+  per block). `/s/<code>` (`src/pages/s/[code].astro`, helpers in `src/lib/seller-link.ts`) saves the code in the `wb_seller`
+  cookie for 14 days, then goes to the one event on sale online, a "Pick an event" list if several, or /events if none;
+  `/s/remove` forgets it. The buy box fills in the saved code with the student's name and a Change button.
 - **Ticket types** (Adult, Child, … up to 6; migration `0009_ticket_types.sql`, table `ticket_types`): edited in the event's
   Tickets section (left half of the settings box; right half is selling online). Mockups: canvas page "Tickets", row
   "Proposal — ticket types" (Bobbie approved). Paper blocks have no type (each printed ticket has a tick box per type); editors set it in a

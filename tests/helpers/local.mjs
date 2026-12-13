@@ -46,16 +46,16 @@ export function stopServer() { if (started) execFileSync('npx', ['astro', 'dev',
 async function up() { try { return (await fetch(BASE + '/', { redirect: 'manual' })).status < 500; } catch { return false; } }
 
 /**
- * A ticketed test event with ticket types, two students and a signed-in admin. All tagged, so `cleanup` removes
+ * A ticketed test event (hidden unless `published`) with ticket types, two students and a signed-in admin. All tagged, so `cleanup` removes
  * exactly these rows and everything hanging off them.
  */
-export function makeFixture({ types = [['Adult', 1200], ['Child', 600]], limit = 1000 } = {}) {
+export function makeFixture({ types = [['Adult', 1200], ['Child', 600]], limit = 1000, published = false, title = 'Test Event' } = {}) {
   const tag = 'zz-test-' + randomBytes(4).toString('hex');
   const token = randomBytes(24).toString('hex');
   const code = () => String(100000 + Math.floor(Math.random() * 900000));
   sql(`
     INSERT INTO events (slug, title, date, time, location, tix_on, tix_online, tix_limit, gb_url, gb_code, published)
-      VALUES (${q(tag)}, 'Test Event', date('now', '+30 days'), '18:00', 'Test Hall', 1, 1, ${limit}, ${q('https://givebutter.com/' + tag)}, ${q(tag)}, 0);
+      VALUES (${q(tag)}, ${q(title)}, date('now', '+30 days'), '18:00', 'Test Hall', 1, 1, ${limit}, ${q('https://givebutter.com/' + tag)}, ${q(tag)}, ${published ? 1 : 0});
     INSERT INTO users (email, name, password_hash, role) VALUES (${q(tag + '@example.com')}, 'Test Admin', 'x', 'admin');
     INSERT INTO sessions (id, user_id, expires_at) VALUES (${q(createHash('sha256').update(token).digest('hex'))}, (SELECT id FROM users WHERE email = ${q(tag + '@example.com')}), ${Math.floor(Date.now() / 1000) + 3600});
     INSERT INTO students (name, code) VALUES (${q(tag + ' Student One')}, ${q(code())}), (${q(tag + ' Student Two')}, ${q(code())});

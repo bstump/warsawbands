@@ -1,5 +1,6 @@
 /** Line icons used by the ticket screens (same paths as the mockups). */
 const P = {
+  sticker: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6.5 10.5h6M6.5 13.5h4"/><rect x="15" y="9.5" width="3.5" height="5" rx=".5"/>',
   print: '<path d="M6 9V3h12v6M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="7"/>',
   scan: '<path d="M4 8V5a1 1 0 011-1h3M16 4h3a1 1 0 011 1v3M20 16v3a1 1 0 01-1 1h-3M8 20H5a1 1 0 01-1-1v-3M7 12h10"/>',
   list: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',

@@ -1,0 +1,59 @@
+---
+/* A student's sticker link, warsawbands.org/s/<seller code> (mockups: canvas page "Tickets", rows "Proposal — envelope
+   stickers" and "Proposal — sticker link with several events on sale"). Saves the code in a cookie for 14 days, then:
+   one event on sale online → that event's tickets box; several → "Pick an event"; none → the Events page.
+   /s/remove forgets the code. Codes are looked up with the guessing guard, like every seller code. */
+import Layout from '../../layouts/Layout.astro';
+import Header from '../../components/Header.astro';
+import '../../styles/tickets.css';
+import { icon } from '../../lib/icons';
+import { guardedStudentByCode, onSaleEvents, money } from '../../lib/tickets';
+import { SELLER_COOKIE, SELLER_COOKIE_DAYS, cleanSellerCode, sellerLinkTarget, spacedCode } from '../../lib/seller-link';
+import { fmtMon, fmtDay, fmtDow, fmtTime } from '../../lib/format';
+
+const raw = Astro.params.code ?? '';
+if (raw === 'remove') {
+  Astro.cookies.delete(SELLER_COOKIE, { path: '/' });
+  return Astro.redirect('/events', 303);
+}
+const code = cleanSellerCode(raw);
+const student = code ? (await guardedStudentByCode(code, Astro.request)).student : null;
+if (!student) return Astro.redirect('/events', 303);
+Astro.cookies.set(SELLER_COOKIE, student.code, { path: '/', httpOnly: true, sameSite: 'lax', secure: Astro.url.protocol === 'https:', maxAge: SELLER_COOKIE_DAYS * 86400 });
+const go = sellerLinkTarget(await onSaleEvents());
+if (go.kind === 'event') return Astro.redirect(`/events/${go.slug}#buy`, 303);
+if (go.kind === 'none') return Astro.redirect('/events', 303);
+const first = student.name.split(/\s+/)[0];
+const priceText = (prices: number[]) => {
+  const p = [...new Set(prices)].sort((a, b) => a - b);
+  return !p.length ? '' : p.length === 1 ? `${money(p[0])} each` : `${money(p[0])}–${money(p[p.length - 1])}`;
+};
+---
+<Layout title="Pick an event · Tickets" description="Band events with tickets on sale online.">
+  <section class="block b-orange" style="border-bottom:3px solid var(--ink)">
+    <Header active="events" />
+    <div class="tx tx-pick-hero">
+      <div class="kick">Buying tickets from {student.name}</div>
+      <h1>Pick an event</h1>
+      <div class="tx-pick-saved"><Fragment set:html={icon('check', 18, '#2e7d46', 3)} /><span>Seller code <strong>{spacedCode(student.code)}</strong> is saved, so your tickets count for {first}.</span></div>
+    </div>
+  </section>
+  <div class="tx tx-narrow tx-pick-body">
+    <h2 class="tx-display" style="font-size:34px;margin-top:28px">On sale now</h2>
+    <div class="tx-pick-list">
+      {go.events.map((e) => (
+        <a class="tx-pick-card" href={`/events/${e.slug}#buy`} data-pick={e.slug}>
+          <span class="tx-pick-date"><span>{fmtMon(e.date)}</span><strong>{fmtDay(e.date)}</strong><span>{fmtDow(e.date)}</span></span>
+          <span>
+            {e.page_title && <span class="pill">{e.page_title}</span>}
+            <h2>{e.title}</h2>
+            <p>{e.time_tbd || !e.time ? 'Time TBD' : fmtTime(e.time, 0)} · {e.location || `${e.city}, ${e.state}`}</p>
+            {e.sale.priced.length > 0 && <p class="price">{e.sale.priced.length > 1 ? e.sale.priced.map((t) => `${t.name} ${money(t.price)}`).join(' · ') : priceText(e.sale.priced.map((t) => t.price))}</p>}
+          </span>
+          <span class="tx-btn orange">Buy tickets →</span>
+        </a>
+      ))}
+    </div>
+    <p class="tx-small" style="margin-bottom:40px">Not buying from {first}? <a href="/s/remove">Remove {first}’s code</a></p>
+  </div>
+</Layout>

@@ -7,7 +7,8 @@ import { fmtLong, fmtTime, fmtMon, fmtDay, excerpt } from '../../lib/format';
 import { googleLink } from '../../lib/ics';
 import TicketsAdmin from '../../components/TicketsAdmin.astro';
 import BuyBox from '../../components/BuyBox.astro';
-import { getTicketEvent, onlineStatus, money } from '../../lib/tickets';
+import { getTicketEvent, onlineStatus, money, guardedStudentByCode } from '../../lib/tickets';
+import { SELLER_COOKIE, SELLER_COOKIE_DAYS, cleanSellerCode } from '../../lib/seller-link';
 import { icon } from '../../lib/icons';
 
 const editing = !!Astro.locals.user;
@@ -39,6 +40,14 @@ const tix = await getTicketEvent(raw.id);
 const selling = !!tix?.tix_on && !isPast;
 const sale = selling && tix ? await onlineStatus(tix) : null;
 const showBuy = selling && !!tix?.tix_online && !!tix?.gb_url;
+// Seller code: from a share link (?seller=) or the 14-day cookie set by a sticker link (/s/<code>). A good code from a
+// link refreshes the cookie; a cookie code that no longer works is cleared.
+const linkCode = cleanSellerCode(Astro.url.searchParams.get('seller'));
+const cookieCode = cleanSellerCode(Astro.cookies.get(SELLER_COOKIE)?.value);
+const sellerCode = linkCode ?? cookieCode;
+const student = showBuy && sale && sellerCode ? (await guardedStudentByCode(sellerCode, Astro.request)).student : null;
+if (student && linkCode) Astro.cookies.set(SELLER_COOKIE, student.code, { path: '/', httpOnly: true, sameSite: 'lax', secure: Astro.url.protocol === 'https:', maxAge: SELLER_COOKIE_DAYS * 86400 });
+else if (showBuy && sale && !student && cookieCode && !linkCode) Astro.cookies.delete(SELLER_COOKIE, { path: '/' });
 const prices = [...new Set((sale?.priced ?? []).map((t) => t.price))].sort((x, y) => x - y);
 const priceTag = !prices.length ? '' : prices.length === 1 ? ` · ${money(prices[0])}` : ` · from ${money(prices[0])}`;
 ---
@@ -99,7 +108,7 @@ const priceTag = !prices.length ? '' : prices.length === 1 ? ` · ${money(prices
           </dl>
         </div>
       </div>
-      <div class="tx-buy-col" id="buy"><BuyBox event={tix} status={sale} seller={Astro.url.searchParams.get('seller')} /></div>
+      <div class="tx-buy-col" id="buy"><BuyBox event={tix} status={sale} student={student} /></div>
     </div>
   </section>
   ) : (

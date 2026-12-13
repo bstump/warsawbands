@@ -1,0 +1,77 @@
+---
+/* Envelope stickers (mockup "Envelope stickers · 2″ × 4″ labels, 10 a sheet"). Editors only. One per student with ticket
+   blocks for this event: the event, the student, their seller code, and a QR code + short link (/s/<code>) that opens
+   the tickets box with the code filled in. Laid out for 2″ × 4″ labels, 10 a sheet (Avery 5163 / 8163 layout). */
+import { getTicketEventBySlug, stickerStudents, qrSvg } from '../../../../lib/tickets';
+import { stickerName, spacedCode, sheets, labelPosition } from '../../../../lib/seller-link';
+import { fmtShort, fmtDow, fmtTime } from '../../../../lib/format';
+
+if (!Astro.locals.user) return Astro.redirect(`/admin/login?next=${encodeURIComponent(Astro.url.pathname)}`);
+const e = await getTicketEventBySlug(Astro.params.slug!);
+if (!e) return Astro.rewrite('/404');
+const students = await stickerStudents(e.id);
+const pages = sheets(students);
+const origin = Astro.url.origin;
+const host = Astro.url.host;
+const when = `${fmtDow(e.date)}, ${fmtShort(e.date).replace(/, \d{4}$/, '')}${e.time && !e.time_tbd ? ` · ${fmtTime(e.time, 0)}` : ''}`;
+const nameSize = (n: string) => (n.length <= 14 ? 30 : n.length <= 18 ? 26 : n.length <= 22 ? 22 : 18);
+---
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Envelope stickers · {e.title}</title><meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  @page { size: letter; margin: 0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #ddd; font-family: Archivo, system-ui, sans-serif; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .bar { position: sticky; top: 0; background: #111; color: #fbefc4; padding: 12px 20px; display: flex; gap: 14px; align-items: center; font-weight: 700; z-index: 2; }
+  .bar button { font: 800 15px Archivo, sans-serif; padding: 10px 20px; border-radius: 999px; border: 2px solid #111; background: #e2571a; cursor: pointer; }
+  .sheet { width: 8.5in; height: 11in; background: #fff; margin: 20px auto; position: relative; break-after: page; overflow: hidden; }
+  .sheet:last-child { break-after: auto; }
+  .head { position: absolute; top: .19in; left: .15625in; right: .15625in; display: flex; justify-content: space-between; font-size: 10px; font-weight: 700; }
+  /* A label. On screen a faint outline shows where it falls; nothing is printed on the label's edge. */
+  .label { position: absolute; width: 4in; height: 2in; border-radius: .1875in; outline: 1px dashed #bbb; outline-offset: -.5px; overflow: hidden;
+    padding: 14px 14px 13px 16px; display: flex; gap: 12px; }
+  .l { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .ev { display: flex; align-items: center; gap: 7px; }
+  .ev img { height: 22px; width: auto; }
+  .ev span { font-size: 8.5px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; line-height: 1.2; overflow: hidden; }
+  .from { font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; margin-top: 9px; }
+  .name { font-family: Anton, Impact, sans-serif; line-height: 1; text-transform: uppercase; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .code { display: flex; align-items: center; gap: 8px; margin-top: 7px; }
+  .code span { font-size: 10px; font-weight: 800; line-height: 1.15; }
+  .code b { font: 800 22px/1 ui-monospace, 'SF Mono', Menlo, monospace; letter-spacing: .1em; border: 2px solid #000; border-radius: 7px; padding: 4px 7px 3px; }
+  .link { margin-top: auto; font-size: 12.5px; font-weight: 800; white-space: nowrap; }
+  .r { width: 112px; flex: 0 0 112px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+  .r div { font-size: 10px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+  .empty { max-width: 520px; margin: 60px auto; text-align: center; font-weight: 700; }
+  @media print { body { background: #fff; } .bar { display: none; } .sheet { margin: 0; } .label { outline: none; } }
+</style></head>
+<body>
+  <div class="bar">{students.length ? <><button type="button" onclick="window.print()">Print</button><span>{students.length} {students.length === 1 ? 'sticker' : 'stickers'} on {pages.length} {pages.length === 1 ? 'sheet' : 'sheets'} · 2″ × 4″ labels (Avery 5163 / 8163 size) · print at 100% (not “fit to page”), margins None</span></> : <span>No stickers yet</span>}</div>
+  {!students.length && <p class="empty">No students have ticket blocks for {e.title} yet. Make ticket blocks first, then print a sticker for each student’s envelope.</p>}
+  {pages.map((p, n) => (
+    <div class="sheet">
+      <div class="head"><span>{e.title} · envelope stickers</span><span>Sheet {n + 1} of {pages.length}</span></div>
+      {p.map((s, i) => {
+        const pos = labelPosition(i);
+        const name = stickerName(s.name);
+        return (
+          <div class="label" style={`left:${pos.left}in;top:${pos.top}in`} data-sticker={s.code}>
+            <div class="l">
+              <div class="ev"><img src="/images/logo-black.webp" alt=""><span>{e.title}<br>{when}</span></div>
+              <div class="from">Buy tickets from</div>
+              <div class="name" style={`font-size:${nameSize(name)}px`}>{name}</div>
+              <div class="code"><span>Seller<br>code</span><b>{spacedCode(s.code)}</b></div>
+              <div class="link">{host}/s/{s.code}</div>
+            </div>
+            <div class="r">
+              <Fragment set:html={qrSvg(`${origin}/s/${s.code}`, 108)} />
+              <div>Scan to buy</div>
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  ))}
+</body></html>

@@ -75,6 +75,7 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
 
   <div class="tx-actions">
     <button type="button" class="tx-btn orange" data-make><Fragment set:html={icon('plus')} />Make ticket blocks</button>
+    <a class="tx-btn cream" href={`${base}/tickets/stickers`} target="_blank"><Fragment set:html={icon('sticker')} />Print envelope stickers</a>
     <a class="tx-btn cream" href={`${base}/tickets/print`} target="_blank"><Fragment set:html={icon('print')} />Print tickets</a>
     <a class="tx-btn cream" href={`${base}/tickets/door-list`} target="_blank"><Fragment set:html={icon('list')} />Print door list</a>
     <a class="tx-btn ink" href={`${base}/scan`}><Fragment set:html={icon('scan', 18, '#fbefc4')} />Open door scanner</a>

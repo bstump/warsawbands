@@ -312,6 +312,21 @@ export async function saveBlockSales(blockId: number, rows: { id: number; name: 
 }
 
 /* ---------- students ---------- */
+/** Envelope stickers: one per student with ticket blocks for this event, in the order of their first block. */
+export async function stickerStudents(eventId: number) {
+  const { results } = await DB().prepare(`SELECT s.id, s.name, s.code, MIN(b.first_no) AS first FROM ticket_blocks b JOIN students s ON s.id = b.student_id
+    WHERE b.event_id = ? AND s.active = 1 GROUP BY s.id ORDER BY first`).bind(eventId).all<{ id: number; name: string; code: string }>();
+  return results;
+}
+/** Published, upcoming events selling tickets online right now (for a student's sticker link), soonest first. */
+export async function onSaleEvents() {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Indiana/Indianapolis' }).format(new Date());
+  const { results } = await DB().prepare(`SELECT e.*, p.title AS page_title FROM events e LEFT JOIN pages p ON p.id = e.page_id
+    WHERE e.published = 1 AND e.tix_on = 1 AND e.tix_online = 1 AND e.gb_url IS NOT NULL AND e.gb_url != '' AND e.date >= ?
+    ORDER BY e.date, e.time`).bind(today).all<TicketEvent & { page_title: string | null }>();
+  const withStatus = await Promise.all(results.map(async (e) => ({ ...e, sale: await onlineStatus(e) })));
+  return withStatus.filter((e) => e.sale.open);
+}
 export async function listStudents(all = false) {
   const { results } = await DB().prepare(`SELECT s.*, (SELECT COUNT(*) FROM tickets t WHERE t.seller_id = s.id AND t.sold_at IS NOT NULL AND t.void = 0 AND substr(t.sold_at, 1, 4) = strftime('%Y','now')) AS sold
     FROM students s ${all ? '' : 'WHERE s.active = 1'} ORDER BY s.name COLLATE NOCASE`).all<Student & { sold: number }>();
