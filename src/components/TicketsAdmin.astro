@@ -78,7 +78,6 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
     <a class="tx-btn cream" href={`${base}/tickets/print`} target="_blank"><Fragment set:html={icon('print')} />Print tickets</a>
     <a class="tx-btn cream" href={`${base}/tickets/door-list`} target="_blank"><Fragment set:html={icon('list')} />Print door list</a>
     <a class="tx-btn ink" href={`${base}/scan`}><Fragment set:html={icon('scan', 18, '#fbefc4')} />Open door scanner</a>
-    <a class="tx-btn ghost" href={`${base}/tickets.csv`} style="font-size:14px"><Fragment set:html={icon('download')} />Download spreadsheet</a>
   </div>
 
   <div class="tx-tabs" role="tablist">

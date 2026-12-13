@@ -90,7 +90,7 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
           <label class="field" style="flex:1 1 190px">Name<input name="name" required maxlength="80" autocomplete="off"></label>
           <button class="btn btn-ink btn-sm mbtn" type="submit">Add</button>
         </div>
-        <p class="mnote">Each student gets a 6-digit seller code. They use it to record their sales and to share their own buy link. No email or password needed.</p>
+        <p class="mnote">Each student gets a 6-digit seller code. Buyers enter it when they buy online (or use the student’s link), so the sale counts for the student. No email or password needed.</p>
       </form>
       <div class="mrow" style="justify-content:space-between;align-items:center;margin-top:18px">
         <strong>${students.length} ${students.length === 1 ? 'student' : 'students'}</strong>

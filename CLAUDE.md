@@ -100,7 +100,8 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   `src/edit/tickets-admin.ts`); settings save live. Data: migration `0006_tickets.sql`, logic in `src/lib/tickets.ts`.
 - **Paper tickets:** editors make numbered blocks for students (Manage → Students holds the sellers and their 6-digit codes;
   code cards at `/admin/student-cards`). Print sheets `/events/<slug>/tickets/print?block=`, laid out for Avery 5371 perforated business cards (10 per Letter sheet, 3.5″ × 2″, nothing drawn on the perforations), each ticket
-  with its own 8-character code + QR and the time it was issued. Students record buyers at `/sell` (code sign-in, cookie).
+  with its own 8-character code + QR and the time it was issued. Editors record who bought paper tickets in a block's Sales dialog.
+  Bobbie had the student sign-in page (`/sell`) removed (Dec 12, 2026): students don't sign in; their code is only for crediting sales.
 - **Online:** Buy box → our checkout (`/events/<slug>/checkout`) saves a pending order → pay on **GiveButter** as a one-time
   donation (Bobbie's choice): the campaign’s donation link (one campaign can serve every event) gets `?amount=` and the order token as `utm_content` (`payUrl`).
   GiveButter's webhook (`/api/givebutter`, secret `GIVEBUTTER_WEBHOOK_SECRET`) finds the order by that token (email as a fallback;
@@ -109,17 +110,16 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   A student's share link `/events/<slug>?seller=<code>` credits the sale to them.
 - **Ticket types** (Adult, Child, … up to 6; migration `0009_ticket_types.sql`, table `ticket_types`): edited in the event's
   Tickets section (left half of the settings box; right half is selling online). Mockups: canvas page "Tickets", row
-  "Proposal — ticket types" (Bobbie approved). Paper blocks have no type: students pick the mix when recording a sale on
-  `/sell` (each printed ticket has a tick box per type); editors set it in a block's Sales dialog; the door scanner asks
+  "Proposal — ticket types" (Bobbie approved). Paper blocks have no type (each printed ticket has a tick box per type); editors set it in a
+  block's Sales dialog; the door scanner asks
   for a paper ticket sold but never recorded. Each ticket keeps the price it sold for (`tickets.price`); orders keep
   `items` JSON. Free types are paper-only (GiveButter needs an amount). An underpaid order gets the tickets the money
   covers, dearest first; a partial refund keeps checked-in tickets first. `events.tix_price`/`tix_name` are unused leftovers.
 - **Security:** seller codes (6 digits) are guarded by an exact D1 count of wrong tries (`guard_fails`, migration 0008:
-  15 per visitor, 150 site-wide per 15 min) via `guardedStudentByCode`. The `/sell` cookie is a signed student id
-  (key in setting `seller_key`), not the code. `/sell` never sends ticket codes to the page (camera lookups ask the server).
+  15 per visitor, 150 site-wide per 15 min) via `guardedStudentByCode`.
   Webhook tickets are capped by the money paid; `fulfillOrder` flips pending → paid atomically.
 - **Door:** `/events/<slug>/scan` (editors) reads QR codes with the camera (jsQR). The ticket list is saved on the phone, so it keeps
-  working offline; check-ins queue and sync later. The bar shows when the list was last updated. Printable door list and CSV too.
+  working offline; check-ins queue and sync later. The bar shows when the list was last updated. Printable door list too (Bobbie had the spreadsheet download removed).
 - **Proposal Worker:** wrangler env `tickets` → `warsawbands-tickets` on workers.dev with its own D1 copy (`warsawbands-tickets`), no
   domains, no cron. Deploy with `npm run deploy:tickets` (the env is chosen at build time via `CLOUDFLARE_ENV`).
 
