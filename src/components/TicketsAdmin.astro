@@ -2,7 +2,7 @@
 /* Editors only: the event's Tickets section (mockup "Event page · signed in · new Tickets section"). */
 import '../styles/tickets.css';
 import { icon } from '../lib/icons';
-import { ticketSummary, onlineNote, listBlocks, listOrders, listAllTickets, listStudents, listTypes, money, no4, ranges, stamp, showCode, shortName, MAX_TYPES, type TicketEvent } from '../lib/tickets';
+import { ticketSummary, onlineNote, soldOnline, listBlocks, listOrders, listAllTickets, listStudents, listTypes, money, no4, ranges, stamp, showCode, shortName, MAX_TYPES, type TicketEvent } from '../lib/tickets';
 
 interface Props { event: TicketEvent }
 const { event: e } = Astro.props;
@@ -14,7 +14,11 @@ const several = types.length > 1;
 const priceIn = (c: number) => `$${(c / 100).toFixed(2)}`;
 const soldOf = new Map<number, number>();
 for (const t of all) if (t.sold_at && !t.void && t.type_id) soldOf.set(t.type_id, (soldOf.get(t.type_id) ?? 0) + 1);
-const typesJson = JSON.stringify(types.map((t) => ({ id: t.id, name: t.name, price: t.price })));
+const typesJson = JSON.stringify(types.map((t) => ({ id: t.id, name: t.name, price: t.price, online: t.online })));
+// "Sold online: Adult $12 · Paper only: Child, Under 5" (the same text is redrawn by tickets-admin.ts after a change).
+const esc = (v: string) => v.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+const onl = types.filter(soldOnline), pap = types.filter((t) => !soldOnline(t));
+const onlineSum = `<strong>Sold online</strong>${onl.length ? onl.map((t) => `<span class="on">${icon('globe', 15)}${esc(t.name)} ${money(t.price)}</span>`).join('') : '<span class="none">None: every type is paper only</span>'}${pap.length ? `<span class="paper">Paper only: ${pap.map((t) => esc(t.name)).join(', ')}</span>` : ''}`;
 const closeVal = e.tix_close ?? '';
 const nums = (s: string | null) => (s ? s.split(',').map(Number) : []);
 const orderRow = (o: (typeof orders)[number]) => ({ ...o, nums: nums(o.nos) });
@@ -36,16 +40,21 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
   {on && <>
   <div class="tx-settings">
     <div class="tx-set-main">
-      <div class="tx-set-head"><h3 class="tx-display">Ticket types</h3><span>Buyers choose from these, online and on paper.</span></div>
+      <div class="tx-set-head"><h3 class="tx-display">Ticket types</h3><span>Paper tickets list every type. Choose which ones can also be bought online.</span></div>
       <div class="tx-types" data-types-list>
-        <div class="tx-type-row head" aria-hidden="true"><span></span><span>Name</span><span>Note under the name</span><span>Price</span><span>Sold</span><span></span></div>
+        <div class="tx-type-row head" aria-hidden="true"><span></span><span>Name</span><span>Note under the name</span><span>Price</span><span>Where it’s sold</span><span>Sold</span><span></span></div>
         {types.map((t) => (
           <div class="tx-type-row" data-type={t.id}>
             <button type="button" class="tx-grip" data-grip aria-label={`Move ${t.name} (arrow keys)`} title="Drag to reorder"><Fragment set:html={icon('grip', 18, '#8b7b66')} /></button>
             <input data-f="name" value={t.name} aria-label="Ticket type name" maxlength="40">
-            <input data-f="note" value={t.note} placeholder="e.g. Ages 5–12" aria-label="Note under the name" maxlength="60">
+            <input data-f="note" value={t.note} placeholder="Optional" aria-label="Note under the name" maxlength="60">
             <input data-f="price" value={priceIn(t.price)} inputmode="decimal" aria-label="Price">
+            <span class="tx-where" role="radiogroup" aria-label={`Where ${t.name} is sold`} data-where data-locked={t.price ? undefined : ''}>
+              <button type="button" role="radio" aria-checked={soldOnline(t) ? 'true' : 'false'} data-online="1"><Fragment set:html={icon('globe', 15, 'currentColor')} />Online + paper</button>
+              <button type="button" role="radio" aria-checked={soldOnline(t) ? 'false' : 'true'} data-online="0"><Fragment set:html={icon('print', 15, 'currentColor')} />Paper only</button>
+            </span>
             <span class="sold">{soldOf.get(t.id) ?? 0}</span>
+            <span class="tx-where-hint" data-where-hint>{!t.price ? 'Free tickets are always paper only (GiveButter needs an amount).' : !t.online ? 'Students sell these on paper tickets. The online tickets box says so.' : ''}</span>
             <button type="button" class="tx-type-x" data-remove aria-label={`Remove ${t.name}`}><Fragment set:html={icon('close', 14, '#111', 2.6)} /></button>
           </div>
         ))}
@@ -59,9 +68,10 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
     <div class="tx-set-online">
       <div class="tx-set-head"><h3 class="tx-display">Selling online</h3><span class="tx-switch"><button type="button" class="tx-toggle" role="switch" aria-checked={e.tix_online ? 'true' : 'false'} data-set="tix_online" aria-label="Sell online"></button>{e.tix_online ? 'On' : 'Off'}</span></div>
       <p class={`tx-status${note.open ? ' open' : ''}`} role="status">{note.text}</p>
+      <div class="tx-online-sum" data-online-sum data-globe={icon('globe', 15)}><Fragment set:html={onlineSum} /></div>
       <label class="tx-field">Online sales close<input type="datetime-local" data-set="tix_close" value={closeVal}></label>
       <label class="tx-field">GiveButter campaign link<input data-set="gb_url" inputmode="url" value={e.gb_url ?? ''} placeholder="https://givebutter.com/…"><span class="tx-field-err" data-err hidden></span><span class="hint">One campaign can serve every event. Buyers pay the amount filled in for them; GiveButter tells the site.</span></label>
-      <p class="tx-set-note">Payments go to the Band Boosters account. Buyers can give a student’s seller code so the sale counts for them.{types.some((t) => t.price === 0) && ' Free ticket types are only sold on paper (GiveButter needs an amount).'}</p>
+      <p class="tx-set-note">Payments go to the Band Boosters account. Buyers can give a student’s seller code so the sale counts for them.</p>
     </div>
   </div>
 

@@ -26,7 +26,9 @@ export interface Ticket {
   buyer_name: string; buyer_contact: string; paid_by: string | null; sold_at: string | null; issued_at: string; checked_in_at: string | null; void: number;
   type_id: number | null; price: number | null;
 }
-export interface TicketType { id: number; event_id: number; name: string; note: string; price: number; sort: number; active: number }
+export interface TicketType { id: number; event_id: number; name: string; note: string; price: number; sort: number; active: number; online: number }
+/** Sold online: has a price (GiveButter can't take $0) and isn't set to Paper only. */
+export const soldOnline = (t: Pick<TicketType, 'price' | 'online'>) => t.price > 0 && !!t.online;
 /** An order's tickets by type: t = type id, q = how many, p = cents each. */
 export type Item = { t: number; q: number; p: number };
 export interface Order {
@@ -124,6 +126,7 @@ export async function onlineNote(e: TicketEvent) {
   const why = !e.tix_online ? 'Sell online is off.'
     : !e.gb_url ? 'Add the GiveButter campaign link below to open online sales.'
     : !st.types.some((t) => t.price > 0) ? 'Give a ticket type a price to open online sales.'
+    : !st.priced.length ? 'Every ticket type is paper only, so there’s nothing to sell online.'
     : st.soldOut ? 'All tickets are taken, so online sales are closed.'
     : st.closed ? 'The online sales close time has passed.' : 'Online sales are closed.';
   return { open: false, text: `The Buy tickets box isn’t showing: ${why}` };
@@ -170,7 +173,7 @@ export function mix(names: (string | null | undefined)[], always = false) {
   return [...m].map(([n, q]) => `${q} ${n}`).join(' · ');
 }
 /** Save the whole list of types from the editor (in order). Types left out are deleted, or hidden if tickets use them. */
-export async function saveTypes(eventId: number, rows: { id?: number | null; name: string; note?: string; price: number }[]) {
+export async function saveTypes(eventId: number, rows: { id?: number | null; name: string; note?: string; price: number; online?: boolean }[]) {
   if (!rows.length) throw new Error('Keep at least one ticket type.');
   if (rows.length > MAX_TYPES) throw new Error(`Up to ${MAX_TYPES} ticket types fit on a printed ticket.`);
   const clean = rows.map((r) => {
@@ -178,15 +181,15 @@ export async function saveTypes(eventId: number, rows: { id?: number | null; nam
     const price = Math.round(Number(r.price));
     if (!name) throw new Error('Give each ticket type a name.');
     if (!Number.isFinite(price) || price < 0 || price > 100000) throw new Error(`Use a price like 12.00 for ${name}.`);
-    return { id: r.id ? Number(r.id) : null, name, note, price };
+    return { id: r.id ? Number(r.id) : null, name, note, price, online: r.online === false ? 0 : 1 };
   });
   const lower = clean.map((r) => r.name.toLowerCase());
   if (new Set(lower).size !== lower.length) throw new Error('Two ticket types have the same name.');
   const have = await listTypes(eventId, true);
   const stmts = [];
   for (const [i, r] of clean.entries()) {
-    if (r.id && have.some((h) => h.id === r.id)) stmts.push(DB().prepare('UPDATE ticket_types SET name = ?, note = ?, price = ?, sort = ?, active = 1 WHERE id = ? AND event_id = ?').bind(r.name, r.note, r.price, i, r.id, eventId));
-    else stmts.push(DB().prepare('INSERT INTO ticket_types (event_id, name, note, price, sort) VALUES (?,?,?,?,?)').bind(eventId, r.name, r.note, r.price, i));
+    if (r.id && have.some((h) => h.id === r.id)) stmts.push(DB().prepare('UPDATE ticket_types SET name = ?, note = ?, price = ?, online = ?, sort = ?, active = 1 WHERE id = ? AND event_id = ?').bind(r.name, r.note, r.price, r.online, i, r.id, eventId));
+    else stmts.push(DB().prepare('INSERT INTO ticket_types (event_id, name, note, price, online, sort) VALUES (?,?,?,?,?,?)').bind(eventId, r.name, r.note, r.price, r.online, i));
   }
   for (const h of have.filter((h) => h.active && !clean.some((r) => r.id === h.id))) {
     const used = await DB().prepare(`SELECT 1 FROM tickets WHERE type_id = ?1 UNION SELECT 1 FROM ticket_orders o, json_each(o.items) j
@@ -217,9 +220,10 @@ export async function onlineStatus(e: TicketEvent) {
   const localNow = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Indiana/Indianapolis', dateStyle: 'short', timeStyle: 'short' }).format(new Date()).replace(' ', 'T');
   const closed = !!e.tix_close && localNow >= e.tix_close;
   const types = await listTypes(e.id);
-  const priced = types.filter((t) => t.price > 0); // GiveButter can't take $0, so free types are paper-only
+  const priced = types.filter(soldOnline); // the types sold online; the rest (free or set to Paper only) are paper only
+  const paperOnly = types.filter((t) => !soldOnline(t));
   const open = !!e.tix_on && !!e.tix_online && !!e.gb_url && !closed && left !== 0 && priced.length > 0;
-  return { open, left, closed, soldOut: left === 0, types, priced };
+  return { open, left, closed, soldOut: left === 0, types, priced, paperOnly };
 }
 
 export async function issuedCount(eventId: number) {

@@ -14,7 +14,7 @@
  */
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
-import { fulfillOrder, refundOrder, linkGbIds, studentByCode, nowSql, listTypes, coverItems, parseItems } from '../../lib/tickets';
+import { fulfillOrder, refundOrder, linkGbIds, studentByCode, nowSql, listTypes, coverItems, parseItems, soldOnline } from '../../lib/tickets';
 import { sendTicketEmail } from '../../lib/ticket-mail';
 
 const DB = () => env.DB;
@@ -122,8 +122,8 @@ export const POST: APIRoute = async ({ request, url }) => {
     // Bought straight on GiveButter with no order: only safe when the campaign belongs to one event.
     if (!ev) return ok('campaign is shared by several events; no order to match');
     // Only as many tickets as the money covers ("ticket" items could be something else, like raffle tickets), of the
-    // event's first ticket type with a price (GiveButter doesn't say which kind).
-    const type = (await listTypes(ev.id)).find((t) => t.price > 0);
+    // event's first ticket type sold online (GiveButter doesn't say which kind).
+    const type = (await listTypes(ev.id)).find(soldOnline);
     const n = type ? Math.min(qty, Math.floor(paid / type.price)) : 0;
     if (!n || !type) return ok('payment doesn’t cover a ticket');
     const seller = sellerCode(tx);

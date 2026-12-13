@@ -6,12 +6,15 @@ import { icon } from '../lib/icons';
 import { money, money2, type TicketEvent, type TicketType, type Student } from '../lib/tickets';
 import { spacedCode } from '../lib/seller-link';
 
-interface Props { event: TicketEvent; status: { open: boolean; left: number | null; closed: boolean; soldOut: boolean; types: TicketType[]; priced: TicketType[] }; student: Student | null }
+interface Props { event: TicketEvent; status: { open: boolean; left: number | null; closed: boolean; soldOut: boolean; types: TicketType[]; priced: TicketType[]; paperOnly: TicketType[] }; student: Student | null }
 // The student comes from a share link or the sticker cookie (looked up by the event page, guarded against guessing).
 const { event: e, status, student } = Astro.props;
 const max = Math.min(20, status.left ?? 20);
 // Free types can't be paid on GiveButter, so they're only listed when nothing is sold online.
 const lines = status.priced.length ? status.priced : status.types;
+// Paper-only types (mockup "Phone · tickets box when Child is paper only") are named under the online ones.
+const paper = status.priced.length ? status.paperOnly : [];
+const paperText = (t: TicketType) => `(${t.price ? money(t.price) : 'free'}${t.note ? ` · ${t.note}` : ''})`;
 const start = lines.map((_, i) => (i === 0 && status.open ? 1 : 0));
 const total = lines.reduce((n, t, i) => n + t.price * start[i], 0);
 const first = student?.name.split(/\s+/)[0];
@@ -31,6 +34,9 @@ const first = student?.name.split(/\s+/)[0];
       </div>
     ))}
   </div>
+  {paper.length > 0 && (
+    <p class="tx-paper-only" data-paper-only><Fragment set:html={icon('print', 16, '#5a4b3c')} /><span>{paper.map((t, i) => <>{i > 0 && (i === paper.length - 1 ? ' and ' : ', ')}<strong>{t.name}</strong> {paperText(t)}</>)} tickets are sold by band students and at the door.</span></p>
+  )}
   {e.tix_note && <p class="tx-small">{e.tix_note}</p>}
   <div style="margin-top:14px" data-seller>
     <label class="tx-field">Buying from a student? Their seller code
@@ -42,7 +48,7 @@ const first = student?.name.split(/\s+/)[0];
   <div style="margin-top:14px">
     <button class="tx-btn ink lg full" type="submit" disabled={!status.open} data-go><Fragment set:html={icon('lock', 18, '#fbefc4')} />Check out</button>
   </div>
-  {!status.open && <p class="tx-closed">{status.soldOut ? 'Sold out. Thank you!' : 'Online ticket sales are closed. Tickets may still be available from band students or at the door.'}</p>}
+  {!status.open && <p class="tx-closed">{status.soldOut ? 'Sold out. Thank you!' : status.types.length && !status.priced.length ? 'Tickets are sold by band students and at the door.' : 'Online ticket sales are closed. Tickets may still be available from band students or at the door.'}</p>}
   <div class="tx-fine">Secure card payment by GiveButter · Apple Pay &amp; Google Pay. Tickets are emailed right away; show them on your phone or print them.</div>
 </form>
 <script>

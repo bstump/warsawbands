@@ -97,7 +97,7 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
 
 - Mockups: canvas page "Tickets" (Bobbie approved them; follow them exactly, the door scanner may differ).
 - Turned on per event in the editors' **Tickets** section on the event page (`src/components/TicketsAdmin.astro`,
-  `src/edit/tickets-admin.ts`); settings save live. Data: migration `0006_tickets.sql`, logic in `src/lib/tickets.ts`.
+  `src/edit/tickets-admin.ts`); settings save live. Data: migrations `0006`–`0010`, logic in `src/lib/tickets.ts`.
 - **Paper tickets:** editors make numbered blocks for students (Manage → Students holds the sellers and their 6-digit codes;
   code cards at `/admin/student-cards`). Print sheets `/events/<slug>/tickets/print?block=`, laid out for Avery 5371 perforated business cards (10 per Letter sheet, 3.5″ × 2″, nothing drawn on the perforations), each ticket
   with its own 8-character code + QR and the time it was issued. Editors record who bought paper tickets in a block's Sales dialog.
@@ -120,7 +120,7 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   "Proposal — ticket types" (Bobbie approved). Paper blocks have no type (each printed ticket has a tick box per type); editors set it in a
   block's Sales dialog; the door scanner asks
   for a paper ticket sold but never recorded. Each ticket keeps the price it sold for (`tickets.price`); orders keep
-  `items` JSON. Free types are paper-only (GiveButter needs an amount). An underpaid order gets the tickets the money
+  `items` JSON. Each type has **Where it's sold**: Online + paper or Paper only (`ticket_types.online`, migration `0010_paper_only_types.sql`; mockup row "Proposal — paper-only ticket types", Bobbie approved) — e.g. Adult online, Child on paper. Paper-only types stay on printed tickets but are left out of the buy box, checkout and direct GiveButter buys; the buy box names them underneath ("… tickets are sold by band students and at the door"). Free types are always paper only (GiveButter needs an amount); `soldOnline()` in tickets.ts decides. An underpaid order gets the tickets the money
   covers, dearest first; a partial refund keeps checked-in tickets first. `events.tix_price`/`tix_name` are unused leftovers.
 - **Security:** seller codes (6 digits) are guarded by an exact D1 count of wrong tries (`guard_fails`, migration 0008:
   15 per visitor, 150 site-wide per 15 min) via `guardedStudentByCode`.

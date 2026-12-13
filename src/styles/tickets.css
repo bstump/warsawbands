@@ -71,7 +71,7 @@
 .tx-admin-head { display: flex; align-items: center; gap: 14px; }
 .tx-admin-head .tx-display { font-size: 72px; }
 .tx-admin-intro { margin: 8px 0 22px; font-size: 16px; color: #4a3d30; max-width: 900px; }
-.tx-settings { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); background: #fff; border: 2px solid var(--ink); border-radius: 20px; overflow: hidden; margin-top: 18px; }
+.tx-settings { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); background: #fff; border: 2px solid var(--ink); border-radius: 20px; overflow: hidden; margin-top: 18px; }
 .tx-set-main, .tx-set-online { padding: 24px 26px 26px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .tx-set-online { background: #fbf4dc; border-left: 2px solid var(--ink); gap: 16px; }
 .tx-set-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
@@ -268,4 +268,32 @@
   .tx-pick-card { grid-template-columns: 64px 1fr; }
   .tx-pick-card .tx-btn { grid-column: 1 / -1; justify-content: center; }
   .tx-pick-date strong { font-size: 28px; }
+}
+
+/* Ticket types: "Where it's sold" (mockup "Ticket types · Where it's sold: Online + paper, or Paper only") */
+.tx-type-row { grid-template-columns: 22px minmax(0, 1fr) minmax(0, 1.1fr) 96px 262px 44px 38px; }
+.tx-where { display: flex; border: 2px solid var(--ink); border-radius: 999px; padding: 3px; background: #fff; }
+.tx-where button { flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 10px; border: 0; border-radius: 999px; background: transparent; color: var(--ink); font: 800 13px var(--body); white-space: nowrap; cursor: pointer; }
+.tx-where button[aria-checked=true] { background: var(--ink); color: var(--cream); }
+.tx-where[data-locked] { border-color: #c9b98f; background: #f6eed6; }
+.tx-where[data-locked] button { color: #a89878; cursor: default; }
+.tx-where[data-locked] button[data-online="0"] { background: #8b7b66; color: var(--cream); }
+.tx-type-row:not(.head) > .sold { grid-row: 1; grid-column: 6; }
+.tx-type-row:not(.head) > .tx-type-x { grid-row: 1; grid-column: 7; }
+.tx-where-hint { grid-row: 2; grid-column: 5 / 8; font-size: 12px; color: #5a4b3c; line-height: 1.35; margin-top: -4px; }
+.tx-where-hint:empty { display: none; }
+.tx-online-sum { border: 2px solid var(--ink); border-radius: 14px; background: #fff; padding: 12px 14px; font-size: 14px; line-height: 1.45; }
+.tx-online-sum strong { display: block; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #5a4b3c; margin-bottom: 4px; }
+.tx-online-sum .on { display: inline-flex; align-items: center; gap: 6px; font-weight: 800; margin-right: 14px; }
+.tx-online-sum .none { font-weight: 800; color: #8a3409; }
+.tx-online-sum .paper { display: block; color: #5a4b3c; }
+/* The public tickets box names the paper-only types (mockup "Phone · tickets box when Child is paper only") */
+.tx-paper-only { display: flex; gap: 10px; align-items: flex-start; margin: 12px 0 0; background: #fff8e2; border: 2px dashed #c9b98f; border-radius: 14px; padding: 10px 12px; font-size: 14px; line-height: 1.4; }
+.tx-paper-only svg { flex: 0 0 auto; margin-top: 2px; }
+@media (max-width: 600px) {
+  .tx-type-row { grid-template-columns: 22px minmax(0, 1fr) 96px 38px; }
+  .tx-type-row:not(.head) > .sold { grid-column: 4; grid-row: 2; }
+  .tx-type-row:not(.head) > .tx-type-x { grid-column: 4; grid-row: 1; }
+  .tx-type-row .tx-where { grid-column: 2 / 5; grid-row: 3; }
+  .tx-type-row .tx-where-hint { grid-column: 2 / 5; grid-row: 4; margin-top: 0; }
 }

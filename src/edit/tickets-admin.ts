@@ -5,7 +5,7 @@ const root = document.querySelector<HTMLElement>('[data-tix]');
 if (root) init(root);
 
 type St = { id: number; name: string; code: string };
-type Ty = { id: number; name: string; price: number };
+type Ty = { id: number; name: string; price: number; online: number };
 const money = (c: number) => `$${(c / 100).toFixed(c % 100 ? 2 : 0)}`;
 const no4 = (n: number) => String(n).padStart(4, '0');
 const spaced = (c: string) => `${c.slice(0, 3)} ${c.slice(3)}`;
@@ -64,18 +64,45 @@ function init(root: HTMLElement) {
         f('name').toggleAttribute('aria-invalid', !f('name').value.trim());
         if (Number.isNaN(price) || !f('name').value.trim()) bad = true;
         else f('price').value = `$${(price / 100).toFixed(2)}`;
-        return { id: Number(r.dataset.type) || null, name: f('name').value, note: f('note').value, price };
+        return { id: Number(r.dataset.type) || null, name: f('name').value, note: f('note').value, price, online: r.querySelector('[data-online="1"]')?.getAttribute('aria-checked') === 'true' };
       });
       if (bad) { toast('Give each ticket type a name and a price like 12.00.', true); return; }
       try {
         const r = await api<{ types: (Ty & { note: string })[] }>('tix-types', { event: eventId, types: out });
         r.types.forEach((t, i) => { if (rows[i]) rows[i].dataset.type = String(t.id); });
-        types = r.types; toast('Saved');
-        if (reloadAfter) reload();
+        const wasOnline = types.some(onlineType);
+        types = r.types; toast('Saved'); drawSum();
+        // Whether anything is sold online changes the status line and the visitors' box: reload to show it.
+        if (reloadAfter || wasOnline !== types.some(onlineType)) reload();
       } catch (e) { toast((e as Error).message, true); }
     }));
+    // "Where it's sold": Online + paper or Paper only. A free type is always paper only (GiveButter needs an amount).
+    const onlineType = (t: Ty) => t.price > 0 && !!t.online;
+    const sumEl = root.querySelector<HTMLElement>('[data-online-sum]');
+    const drawSum = () => {
+      if (!sumEl) return;
+      const on = types.filter(onlineType), paper = types.filter((t) => !onlineType(t));
+      const globe = sumEl.dataset.globe ?? '';
+      sumEl.innerHTML = `<strong>Sold online</strong>${on.length ? on.map((t) => `<span class="on">${globe}${esc(t.name)} ${money(t.price)}</span>`).join('') : '<span class="none">None: every type is paper only</span>'}${paper.length ? `<span class="paper">Paper only: ${paper.map((t) => esc(t.name)).join(', ')}</span>` : ''}`;
+    };
+    const where = (r: HTMLElement) => {
+      const w = r.querySelector<HTMLElement>('[data-where]')!, hint = r.querySelector<HTMLElement>('[data-where-hint]')!;
+      const free = cents(r.querySelector<HTMLInputElement>('[data-f=price]')!.value) === 0;
+      const on = w.dataset.want !== '0' && !free;
+      w.toggleAttribute('data-locked', free);
+      w.querySelectorAll<HTMLButtonElement>('button').forEach((b) => { b.setAttribute('aria-checked', String((b.dataset.online === '1') === on)); b.disabled = free; });
+      hint.textContent = free ? 'Free tickets are always paper only (GiveButter needs an amount).' : on ? '' : 'Students sell these on paper tickets. The online tickets box says so.';
+    };
     const wire = (r: HTMLElement) => {
-      r.querySelectorAll<HTMLInputElement>('input').forEach((i) => i.addEventListener('change', () => saveTypes()));
+      const w = r.querySelector<HTMLElement>('[data-where]')!;
+      // What the editor chose, kept while the price is $0 so it comes back when a price is added.
+      w.dataset.want = String(types.find((t) => String(t.id) === r.dataset.type)?.online ?? 1);
+      where(r);
+      w.querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.addEventListener('click', () => {
+        if (b.disabled || b.getAttribute('aria-checked') === 'true') return;
+        w.dataset.want = b.dataset.online!; where(r); saveTypes();
+      }));
+      r.querySelectorAll<HTMLInputElement>('input').forEach((i) => i.addEventListener('change', () => { where(r); saveTypes(); }));
       r.querySelector('[data-remove]')!.addEventListener('click', () => {
         const name = r.querySelector<HTMLInputElement>('[data-f=name]')!.value.trim() || 'this type';
         const sold = Number(r.querySelector('.sold')?.textContent || 0);
@@ -114,6 +141,8 @@ function init(root: HTMLElement) {
       const r = rowsOf()[0].cloneNode(true) as HTMLElement;
       delete r.dataset.type;
       r.querySelectorAll<HTMLInputElement>('input').forEach((i) => { i.value = ''; i.removeAttribute('aria-invalid'); });
+      const nw = r.querySelector<HTMLElement>('[data-where]')!; nw.removeAttribute('data-locked'); nw.querySelectorAll('button').forEach((b) => { b.setAttribute('aria-checked', String(b.dataset.online === '1')); b.disabled = false; });
+      r.querySelector('[data-where-hint]')!.textContent = '';
       r.querySelector<HTMLInputElement>('[data-f=price]')!.placeholder = '$0.00';
       r.querySelector('.sold')!.textContent = '0';
       r.querySelector('[data-remove]')!.setAttribute('aria-label', 'Remove this type');

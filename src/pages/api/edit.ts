@@ -125,7 +125,7 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         return json({ ok: true });
       }
       case 'tix-types': {
-        const types = await T.saveTypes(Number(b.event), (Array.isArray(b.types) ? b.types : []).map((r: any) => ({ id: r?.id ? Number(r.id) : null, name: String(r?.name ?? ''), note: String(r?.note ?? ''), price: Number(r?.price) })));
+        const types = await T.saveTypes(Number(b.event), (Array.isArray(b.types) ? b.types : []).map((r: any) => ({ id: r?.id ? Number(r.id) : null, name: String(r?.name ?? ''), note: String(r?.note ?? ''), price: Number(r?.price), online: r?.online !== false })));
         return json({ ok: true, types });
       }
       case 'tix-blocks': {
