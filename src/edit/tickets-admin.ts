@@ -255,11 +255,11 @@ function init(root: HTMLElement) {
       ${types.length > 1 ? `<div class="tx-mix" data-mix>
         <div class="tx-mix-head"><strong>Tickets per student, by type</strong><span>Each ticket is printed as its type</span></div>
         ${types.map((t, i) => `<div class="tx-mix-row" data-mix-type="${t.id}"><span><strong>${esc(t.name)}</strong> <span class="p">${t.price ? money(t.price) : 'Free'}${t.note ? ` · ${esc(t.note)}` : ''}</span>${t.price > 0 && t.online ? '' : ' <span class="po">Paper only</span>'}</span>
-          <span class="tx-step" role="group" aria-label="${esc(t.name)} tickets per student"><button type="button" data-d="-1" aria-label="One fewer ${esc(t.name)}">−</button><input inputmode="numeric" value="${i === 0 ? 25 : 0}" aria-label="${esc(t.name)} tickets per student"><button type="button" data-d="1" aria-label="One more ${esc(t.name)}">+</button></span></div>`).join('')}
-        <div class="tx-mix-total"><strong>Each block</strong><span class="tx-display" style="font-size:26px" data-mix-total>25 tickets</span></div>
+          <span class="tx-step" role="group" aria-label="${esc(t.name)} tickets per student"><button type="button" data-d="-1" aria-label="One fewer ${esc(t.name)}">−</button><input inputmode="numeric" value="${i === 0 ? 5 : 0}" aria-label="${esc(t.name)} tickets per student"><button type="button" data-d="1" aria-label="One more ${esc(t.name)}">+</button></span></div>`).join('')}
+        <div class="tx-mix-total"><strong>Each block</strong><span class="tx-display" style="font-size:26px" data-mix-total>5 tickets</span></div>
       </div>` : ''}
       <div style="display:flex;gap:14px;margin-top:20px;flex-wrap:wrap">
-        ${types.length > 1 ? '' : '<label class="tx-field" style="width:200px">Tickets per student<input name="per" inputmode="numeric" value="25"></label>'}
+        ${types.length > 1 ? '' : '<label class="tx-field" style="width:200px">Tickets per student<input name="per" inputmode="numeric" value="5"></label>'}
         <label class="tx-field" style="width:200px">Numbers start at<input name="start" inputmode="numeric" value="#${no4(next)}"><span class="hint">Next free number</span></label>
       </div>
       <div class="tx-preview" data-preview></div>
