@@ -1,6 +1,8 @@
 ---
 /* Printed tickets (mockup "Printed tickets · Letter, 10 a page"). Editors only. ?block=1,2 or all blocks.
-   Laid out for Avery 5371 perforated business cards: 2 × 5 cards of 3.5″ × 2″, no gaps, 0.5″ top/bottom and 0.75″ side margins. */
+   Laid out for Avery 5371 perforated business cards: 2 × 5 cards of 3.5″ × 2″, no gaps, 0.5″ top/bottom and 0.75″ side margins.
+   The side margins are perforated per card, so each card tears off with a 0.75″ stub: the stub gets the type and number,
+   sideways (mockup "Ticket stub in the margin"). The left column is printed upside down so its stubs land in the left margin. */
 import { getTicketEventBySlug, blockTickets, listBlocks, listTypes, markPrinted, no4, showCode, qrSvg, stamp, money } from '../../../../lib/tickets';
 import { fmtShort, fmtDow, fmtTime } from '../../../../lib/format';
 import { env } from 'cloudflare:workers';
@@ -16,6 +18,8 @@ const types = await listTypes(e.id, true);
 const live = types.filter((t) => t.active);
 const typeOf = (id: number | null) => types.find((t) => t.id === id);
 const many = live.length > 4;
+// The stub says the ticket's type ("ADULT"), or "Ticket" when there's one type (or the ticket has none).
+const stubName = (id: number | null) => (live.length > 1 && typeOf(id)?.name) || 'Ticket';
 const host = e.id ? await env.DB.prepare('SELECT p.title FROM events ev JOIN pages p ON p.id = ev.page_id WHERE ev.id = ?').bind(e.id).first<{ title: string }>() : null;
 const hostName = `Warsaw ${host?.title ?? 'Bands'}`;
 const hostWords = hostName.split(' ');
@@ -42,12 +46,21 @@ await markPrinted(blocks.map((b) => b.id));
   body { margin: 0; background: #ddd; font-family: Archivo, system-ui, sans-serif; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .bar { position: sticky; top: 0; background: #000; color: #fbefc4; padding: 12px 20px; display: flex; gap: 14px; align-items: center; font-weight: 700; z-index: 2; }
   .bar button { font: 800 15px Archivo, sans-serif; padding: 10px 20px; border-radius: 999px; border: 2px solid #000; background: #e2571a; cursor: pointer; }
-  .sheet { width: 8.5in; height: 11in; background: #fff; margin: 20px auto; padding: .5in .75in; position: relative; break-after: page; overflow: hidden; }
+  .sheet { width: 8.5in; height: 11in; background: #fff; margin: 20px auto; padding: .5in 0; position: relative; break-after: page; overflow: hidden; }
   .head { position: absolute; top: .2in; left: .75in; right: .75in; display: flex; justify-content: space-between; align-items: baseline; font-size: 10px; font-weight: 700; color: #000; }
-  .grid { display: grid; grid-template-columns: 3.5in 3.5in; grid-auto-rows: 2in; }
+  .grid { display: grid; grid-template-columns: 4.25in 4.25in; grid-auto-rows: 2in; }
+  /* One ticket: the card, then its stub in the side margin. Left-column tickets are turned 180° (stub on the left). */
+  .u { display: flex; width: 4.25in; height: 2in; }
+  .u.flip { transform: rotate(180deg); }
   /* The perforations are the card edges, so nothing is drawn on them (a printer that shifts a little would show it).
      On screen a faint outline shows where the cards fall. */
   .t { width: 3.5in; height: 2in; display: flex; overflow: hidden; background: #fff; break-inside: avoid; outline: 1px dashed #bbb; outline-offset: -.5px; }
+  /* The stub's print is centered in the 0.75″ margin (about 0.2″ from the paper edge and from the perforation). */
+  .s { width: .75in; height: 2in; position: relative; outline: 1px dashed #bbb; outline-offset: -.5px; }
+  .s div { position: absolute; width: 176px; height: 36px; left: calc(.375in - 88px); top: calc(1in - 18px); transform: rotate(-90deg); display: flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; }
+  .s b { background: #000; color: #fff; font: 400 18px/1 Anton, Impact, sans-serif; text-transform: uppercase; padding: 4px 8px 3px; border-radius: 5px; max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
+  .s b.long { font-size: 14px; }
+  .s span { font: 400 19px/1 Anton, Impact, sans-serif; }
   .l { flex: 1; min-width: 0; padding: 14px 10px 12px 16px; display: flex; flex-direction: column; }
   .brand { display: flex; align-items: center; gap: 8px; }
   .brand img { height: 26px; width: auto; }
@@ -66,12 +79,12 @@ await markPrinted(blocks.map((b) => b.id));
   .kind strong { font: 400 22px/1 Anton, Impact, sans-serif; }
   .kind span { font-size: 10px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .seller { font-size: 9.5px; margin-top: 4px; min-height: 12px; }
-  .r { width: 104px; margin: 12px 0; border-left: 2px dashed #000; padding: 0 8px 0 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+  .r { width: 104px; margin: 12px 0; padding: 0 10px 0 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
   .code { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; font-weight: 800; letter-spacing: .06em; }
   .no { font-size: 10px; font-weight: 700; }
   .iss { font-size: 8px; color: #000; text-align: center; line-height: 1.2; }
   .cut { position: absolute; bottom: .2in; left: .75in; right: .75in; font-size: 10px; color: #000; text-align: center; }
-  @media print { body { background: #fff; } .bar { display: none; } .sheet { margin: 0; } .t { outline: none; } }
+  @media print { body { background: #fff; } .bar { display: none; } .sheet { margin: 0; } .t, .s { outline: none; } }
 </style></head>
 <body>
   <div class="bar">{pages.length ? <><button type="button" onclick="window.print()">Print</button><span>{pages.reduce((n, p) => n + p.tickets.length, 0)} tickets on {pages.length} {pages.length === 1 ? 'page' : 'pages'} · Avery 5371 cards · print at 100% (not “fit to page”), margins None</span></> : <span>No tickets to print yet. Make ticket blocks on the event page first.</span>}</div>
@@ -79,7 +92,8 @@ await markPrinted(blocks.map((b) => b.id));
     <div class="sheet">
       <div class="head"><span>{p.head}</span><span>Page {i + 1} of {pages.length}</span></div>
       <div class="grid">
-        {p.tickets.map((t) => (
+        {p.tickets.map((t, j) => (
+          <div class:list={['u', { flip: j % 2 === 0 }]}>
           <div class="t">
             <div class="l">
               <div class="brand"><img src="/images/logo-black.webp" alt=""><span set:html={hostLines.join('<br>')}></span></div>
@@ -100,9 +114,11 @@ await markPrinted(blocks.map((b) => b.id));
               <div class="iss">Issued {stamp(t.issued_at, false)}</div>
             </div>
           </div>
+          <div class="s"><div><b class:list={{ long: stubName(t.type_id).length > 7 }}>{stubName(t.type_id)}</b><span>No. {no4(t.no)}</span></div></div>
+          </div>
         ))}
       </div>
-      <div class="cut">Avery 5371 · tear along the perforations. Each code works once at the door. Prints fine in black and white.</div>
+      <div class="cut">Avery 5371 · tear along the perforations; each ticket keeps its stub in the margin. Each code works once at the door.</div>
     </div>
   ))}
 </body></html>
