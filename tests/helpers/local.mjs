@@ -96,3 +96,17 @@ export async function webhook(payload) {
   return { status: r.status, text: await r.text() };
 }
 export const hex32 = () => randomBytes(16).toString('hex');
+
+/** A signed-in test editor (or admin) and nothing else, for tests that don't need ticket data. Remove with removeEditor(). */
+export function makeEditor(role = 'editor') {
+  const tag = 'zz-test-' + randomBytes(4).toString('hex');
+  const token = randomBytes(24).toString('hex');
+  sql(`INSERT INTO users (email, name, password_hash, role) VALUES (${q(tag + '@example.com')}, 'Test Editor', 'x', ${q(role)});
+    INSERT INTO sessions (id, user_id, expires_at) VALUES (${q(createHash('sha256').update(token).digest('hex'))}, (SELECT id FROM users WHERE email = ${q(tag + '@example.com')}), ${Math.floor(Date.now() / 1000) + 3600});`);
+  return { tag, cookie: `wb_session=${token}` };
+}
+export function removeEditor(e) {
+  sql(`DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE email = ${q(e.tag + '@example.com')});
+    DELETE FROM drafts WHERE user_id IN (SELECT id FROM users WHERE email = ${q(e.tag + '@example.com')});
+    DELETE FROM users WHERE email = ${q(e.tag + '@example.com')};`);
+}
