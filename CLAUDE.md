@@ -64,14 +64,15 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   Worker secret `TURNSTILE_SECRET_KEY` (skipped if unset). `.dev.vars` has the always-pass test keys. Invisible mode requires the
   privacy policy's "Spam Protection" paragraph linking Cloudflare's Turnstile Privacy Addendum (keep it).
 - Security headers are set in `src/middleware.ts` (no framing, nosniff, Referrer-Policy, HSTS) with a full
-  **Content-Security-Policy**: scripts only from our own files + Cloudflare Turnstile (no inline `<script>` and no `onclick=`;
+  **Content-Security-Policy**: scripts only from our own files + Cloudflare Turnstile + Cloudflare Web Analytics (its beacon is added by Cloudflare
+  at the edge, so it's not in our code or local builds) (no inline `<script>` and no `onclick=`;
   `vite.build.assetsInlineLimit: 0` in `astro.config.mjs` keeps Astro from inlining small scripts), Google Fonts, frames
   for Google Maps / YouTube (nocookie) / Turnstile. Styles keep `'unsafe-inline'` (inline `style=""` is used throughout).
   A new outside service (script, frame, font) must be added to the CSP list. In dev, scripts also allow `'unsafe-inline'` (Vite).
 - `/.well-known/security.txt` (`src/pages/.well-known/security.txt.ts`) points to `/contact?to=website` (no email), Expires a year out.
 - Cloudflare (dashboard, warsawbands.org): Always Use HTTPS on; one rate-limiting rule "Sign-in Rate Limit"
   (/admin/login, /admin/setup, /admin/invite: 5 requests / 10 s per IP → block 10 s; the Free plan allows only one).
-  Bot Fight Mode stays off (it could block GiveButter's webhooks). `server: cloudflare` is Cloudflare's own header (can't be removed).
+  Bot Fight Mode stays off (it could block webhooks, e.g. GiveButter's for ticket sales). `server: cloudflare` is Cloudflare's own header (can't be removed).
 
 ## Content decisions Bobbie made
 
