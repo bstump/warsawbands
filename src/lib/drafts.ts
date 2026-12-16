@@ -26,7 +26,7 @@ const TABLE: Record<Exclude<Entity, 'setting'>, string> = { page: 'pages', event
 
 export function validField(entity: string, field: string): entity is Entity {
   if (entity === 'setting') return SETTING_PATH.test(field);
-  return entity in FIELDS && (FIELDS[entity as keyof typeof FIELDS].includes(field) || field === '_publish');
+  return Object.hasOwn(FIELDS, entity) && (FIELDS[entity as keyof typeof FIELDS].includes(field) || field === '_publish');
 }
 
 /** Clean a value before it is stored as a draft. */

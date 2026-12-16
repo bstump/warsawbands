@@ -69,6 +69,8 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
   let b: Record<string, any>;
   try { b = await request.json(); } catch { return fail('Bad request'); }
   const { entity, id } = parseRef(b.ref);
+  // A ref is "entity:id" (e.g. event:12, setting:0); anything else is refused before it reaches the database.
+  if (b.ref !== undefined && !(Number.isInteger(id) && id >= 0)) return fail('That item is gone. Reload the page and try again.');
 
   try {
     switch (b.action) {
@@ -340,7 +342,9 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
     }
   } catch (e) {
     console.error(e);
-    return fail((e as Error).message || 'Something went wrong. Try again.', 500);
+    // Messages we throw for editors are shown as they are; database errors (table and column names) are not.
+    const msg = (e as Error).message || '';
+    return fail(!msg || /D1_|SQLITE|no such (table|column)|constraint failed/i.test(msg) ? 'Something went wrong. Try again.' : msg, 500);
   }
 };
 

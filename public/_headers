@@ -1,0 +1,8 @@
+# Security headers for static files (images, CSS, scripts, logo). Cloudflare serves these straight from storage, so they
+# skip src/middleware.ts, which sets the same headers (and the full Content-Security-Policy) on every page.
+/*
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Strict-Transport-Security: max-age=31536000
+  Content-Security-Policy: frame-ancestors 'none'; object-src 'none'; base-uri 'self'
