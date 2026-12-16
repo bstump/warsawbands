@@ -343,7 +343,7 @@ function init(root: HTMLElement) {
       .map((y) => `<option value="${y.id}" ${y.id === t.type_id ? 'selected' : ''}>${esc(y.name)}</option>`).join('');
     const rows = data.tickets.map((t) => `<tr data-id="${t.id}" ${t.void ? 'style="opacity:.5"' : ''}>
       <td class="num">${no4(t.no)}</td>
-      <td style="text-align:center"><input type="checkbox" data-sold aria-label="Ticket ${no4(t.no)} sold" ${t.sold_at ? 'checked' : ''} ${t.void || t.checked_in_at ? 'disabled' : ''} style="width:20px;height:20px;accent-color:#111"></td>
+      <td style="text-align:center"><input type="checkbox" data-sold aria-label="Ticket ${no4(t.no)} sold" ${t.sold_at ? 'checked' : ''} ${t.void || (t.checked_in_at && t.sold_at) ? 'disabled' : ''} style="width:20px;height:20px;accent-color:#111"></td>
       <td><input data-name value="${esc(t.buyer_name)}" placeholder="Buyer’s name" aria-label="Ticket ${no4(t.no)} buyer" ${t.void ? 'disabled' : ''}></td>
       <td><input data-contact value="${esc(t.buyer_contact)}" placeholder="Phone or email" aria-label="Ticket ${no4(t.no)} phone or email" ${t.void ? 'disabled' : ''}></td>
       ${several ? (t.type_id ? `<td style="white-space:nowrap"><span class="tx-type-tag${types[0]?.id === t.type_id ? ' first' : ''}" data-type-fixed="${t.type_id}">${esc(t.type_name ?? '')}</span> <small>${money(t.price ?? types.find((y) => y.id === t.type_id)?.price ?? 0)}</small></td>`
