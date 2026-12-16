@@ -63,7 +63,15 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
 - Contact form uses Cloudflare Turnstile, invisible mode (`src/lib/turnstile.ts`): site key is a var in `wrangler.jsonc`, secret is the
   Worker secret `TURNSTILE_SECRET_KEY` (skipped if unset). `.dev.vars` has the always-pass test keys. Invisible mode requires the
   privacy policy's "Spam Protection" paragraph linking Cloudflare's Turnstile Privacy Addendum (keep it).
-- Security headers are set in `src/middleware.ts` (no framing, nosniff, Referrer-Policy, HSTS).
+- Security headers are set in `src/middleware.ts` (no framing, nosniff, Referrer-Policy, HSTS) with a full
+  **Content-Security-Policy**: scripts only from our own files + Cloudflare Turnstile (no inline `<script>` and no `onclick=`;
+  `vite.build.assetsInlineLimit: 0` in `astro.config.mjs` keeps Astro from inlining small scripts), Google Fonts, frames
+  for Google Maps / YouTube (nocookie) / Turnstile. Styles keep `'unsafe-inline'` (inline `style=""` is used throughout).
+  A new outside service (script, frame, font) must be added to the CSP list. In dev, scripts also allow `'unsafe-inline'` (Vite).
+- `/.well-known/security.txt` (`src/pages/.well-known/security.txt.ts`) points to `/contact?to=website` (no email), Expires a year out.
+- Cloudflare (dashboard, warsawbands.org): Always Use HTTPS on; one rate-limiting rule "Sign-in Rate Limit"
+  (/admin/login, /admin/setup, /admin/invite: 5 requests / 10 s per IP → block 10 s; the Free plan allows only one).
+  Bot Fight Mode stays off (it could block GiveButter's webhooks). `server: cloudflare` is Cloudflare's own header (can't be removed).
 
 ## Content decisions Bobbie made
 
@@ -145,7 +153,11 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
 ## Working with Bobbie
 
 - **Standing rule (Bobbie, Dec 12, 2026): every new feature gets tests**, saved in `tests/` (`*.test.mjs`, Node's
-  built-in test runner). Run `npm test` before pushing. Tests run against the local dev server and local D1 (starts
+  built-in test runner). **Bobbie (Dec 15, 2026): tests are never one-off.** Every test written (features, fixes, security
+  checks) is saved in `tests/` and committed, so it keeps guarding the site; no throwaway test scripts for things worth checking again.
+  A **pre-push hook** (`.githooks/pre-push`, turned on by `git config core.hooksPath .githooks`, which `npm install` sets via
+  `prepare`) runs `npm test` before every push to any branch, VS Code's Push/Sync included, and stops the push if a test fails
+  (output in `.git/last-test-run.log`). Never push with `--no-verify`. Tests run against the local dev server and local D1 (starts
   `astro dev --background` if it isn't running) and make and remove their own data via `tests/helpers/local.mjs`
   (`makeFixture`/`cleanup`: a tagged test event, students and admin sign-in), so they never touch real data.
 - Work on `main` (Bobbie doesn't want a separate branch). Bobbie commits/pushes from VS Code.

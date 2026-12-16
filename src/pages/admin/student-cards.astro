@@ -34,7 +34,7 @@ const host = Astro.url.host;
   </style>
 </head>
 <body>
-  <div class="bar"><span><strong>Seller code cards</strong> · {students.length} {students.length === 1 ? 'student' : 'students'} · cut along the borders</span><button type="button" onclick="print()">Print</button></div>
+  <div class="bar"><span><strong>Seller code cards</strong> · {students.length} {students.length === 1 ? 'student' : 'students'} · cut along the borders</span><button type="button" data-print>Print</button></div>
   {!students.length && <p class="empty">No students yet. Add them in Manage → Students.</p>}
   {pages.map((p) => (
     <div class="sheet">
@@ -47,5 +47,6 @@ const host = Astro.url.host;
       ))}
     </div>
   ))}
+<script>document.querySelectorAll<HTMLButtonElement>('[data-print]').forEach((b) => b.addEventListener('click', () => window.print()));</script>
 </body>
 </html>

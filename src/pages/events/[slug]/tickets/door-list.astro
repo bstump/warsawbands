@@ -55,7 +55,7 @@ const when = `${fmtDow(e.date)}, ${fmtShort(e.date)}${e.time && !e.time_tbd ? ` 
   @media print { .bar, .foot { display: none; } .page { padding: 0; max-width: none; } }
 </style></head>
 <body>
-  <div class="bar"><button type="button" onclick="window.print()">Print</button><span>Print this before the event, in case the internet is down at the door.</span></div>
+  <div class="bar"><button type="button" data-print>Print</button><span>Print this before the event, in case the internet is down at the door.</span></div>
   <div class="page">
     <div class="top">
       <div><h1>{e.title} · Door list</h1><div class="sub">{when} · Printed {stamp(nowSql())}</div></div>
@@ -75,4 +75,5 @@ const when = `${fmtDow(e.date)}, ${fmtShort(e.date)}${e.time && !e.time_tbd ? ` 
     </>}
     <div class="foot"><span>Sorted by last name · every ticket number is listed once</span></div>
   </div>
+<script>document.querySelectorAll<HTMLButtonElement>('[data-print]').forEach((b) => b.addEventListener('click', () => window.print()));</script>
 </body></html>

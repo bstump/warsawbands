@@ -104,7 +104,7 @@ await markPrinted(blocks.map((b) => b.id));
   @media print { body { background: #fff; } .bar { display: none; } .sheet { margin: 0; } .t, .s { outline: none; } }
 </style></head>
 <body>
-  <div class="bar">{pages.length ? <><button type="button" onclick="window.print()">Print</button>{blocks.length > 1 && <span class="lay" role="group" aria-label="Layout"><a href={layoutUrl('blocks')} aria-current={layout === 'blocks' ? 'true' : undefined}>One block per page</a><a href={layoutUrl('together')} aria-current={layout === 'together' ? 'true' : undefined}>All blocks together</a></span>}<span>{pages.reduce((n, p) => n + p.tickets.length, 0)} tickets on {pages.length} {pages.length === 1 ? 'page' : 'pages'} · Avery 5371 cards · print at 100% (not “fit to page”), margins None</span></> : <span>No tickets to print yet. Make ticket blocks on the event page first.</span>}</div>
+  <div class="bar">{pages.length ? <><button type="button" data-print>Print</button>{blocks.length > 1 && <span class="lay" role="group" aria-label="Layout"><a href={layoutUrl('blocks')} aria-current={layout === 'blocks' ? 'true' : undefined}>One block per page</a><a href={layoutUrl('together')} aria-current={layout === 'together' ? 'true' : undefined}>All blocks together</a></span>}<span>{pages.reduce((n, p) => n + p.tickets.length, 0)} tickets on {pages.length} {pages.length === 1 ? 'page' : 'pages'} · Avery 5371 cards · print at 100% (not “fit to page”), margins None</span></> : <span>No tickets to print yet. Make ticket blocks on the event page first.</span>}</div>
   {pages.map((p, i) => (
     <div class="sheet">
       <div class="head"><span>{p.head}</span><span>Page {i + 1} of {pages.length}</span></div>
@@ -138,4 +138,5 @@ await markPrinted(blocks.map((b) => b.id));
       <div class="cut">Avery 5371 · tear along the perforations; each ticket keeps its stub in the margin. Each code works once at the door.</div>
     </div>
   ))}
+<script>document.querySelectorAll<HTMLButtonElement>('[data-print]').forEach((b) => b.addEventListener('click', () => window.print()));</script>
 </body></html>

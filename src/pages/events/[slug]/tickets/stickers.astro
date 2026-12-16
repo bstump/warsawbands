@@ -48,7 +48,7 @@ const nameSize = (n: string) => (n.length <= 14 ? 30 : n.length <= 18 ? 26 : n.l
   @media print { body { background: #fff; } .bar { display: none; } .sheet { margin: 0; } .label { outline: none; } }
 </style></head>
 <body>
-  <div class="bar">{students.length ? <><button type="button" onclick="window.print()">Print</button><span>{students.length} {students.length === 1 ? 'sticker' : 'stickers'} on {pages.length} {pages.length === 1 ? 'sheet' : 'sheets'} · 2″ × 4″ labels (Avery 5163 / 8163 size) · print at 100% (not “fit to page”), margins None</span></> : <span>No stickers yet</span>}</div>
+  <div class="bar">{students.length ? <><button type="button" data-print>Print</button><span>{students.length} {students.length === 1 ? 'sticker' : 'stickers'} on {pages.length} {pages.length === 1 ? 'sheet' : 'sheets'} · 2″ × 4″ labels (Avery 5163 / 8163 size) · print at 100% (not “fit to page”), margins None</span></> : <span>No stickers yet</span>}</div>
   {!students.length && <p class="empty">No students have ticket blocks for {e.title} yet. Make ticket blocks first, then print a sticker for each student’s envelope.</p>}
   {pages.map((p, n) => (
     <div class="sheet">
@@ -74,4 +74,5 @@ const nameSize = (n: string) => (n.length <= 14 ? 30 : n.length <= 18 ? 26 : n.l
       })}
     </div>
   ))}
+<script>document.querySelectorAll<HTMLButtonElement>('[data-print]').forEach((b) => b.addEventListener('click', () => window.print()));</script>
 </body></html>

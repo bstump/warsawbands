@@ -175,7 +175,8 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
       try {
         const r = await api<{ link: string; sent: boolean }>('invite', { email: fd.get('email'), role: fd.get('role') });
         const box = el.querySelector<HTMLElement>('[data-link]')!;
-        box.innerHTML = `<p class="mnote" style="font-weight:700">${r.sent ? 'Invite emailed.' : 'Invite created.'} You can also copy this link (good for 7 days):</p><input class="mlink" readonly value="${esc(r.link)}" onclick="this.select()">`;
+        box.innerHTML = `<p class="mnote" style="font-weight:700">${r.sent ? 'Invite emailed.' : 'Invite created.'} You can also copy this link (good for 7 days):</p><input class="mlink" readonly value="${esc(r.link)}" data-select>`;
+        box.querySelector<HTMLInputElement>('[data-select]')!.addEventListener('click', (ev) => (ev.target as HTMLInputElement).select());
       } catch (x) { alert((x as Error).message); }
     });
     el.querySelectorAll<HTMLSelectElement>('[data-role]').forEach((s) => s.addEventListener('change', async () => {
