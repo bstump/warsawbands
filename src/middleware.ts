@@ -4,6 +4,28 @@ import { getSessionUser, userCount, SESSION_COOKIE } from './lib/auth';
 /** Pages under /admin anyone may open. Everything else there, and the editing APIs, needs a signed-in editor. */
 const OPEN = new Set(['/admin/login', '/admin/setup', '/admin/invite']);
 
+/** Content-Security-Policy for every response. Scripts only from our own files (no inline scripts or onclick=)
+ *  and Cloudflare Turnstile (contact form). Styles allow inline style="" (used throughout the pages and the editor).
+ *  Frames: Google Maps (contact, events), YouTube (lineup video sections), Turnstile. Fonts: Google Fonts.
+ *  Images: our own (R2 uploads are served from /media), data:/blob: (QR codes, editor previews) and https: (pasted links).
+ *  In dev, Vite and the dev toolbar need inline scripts. */
+const CSP = [
+  "default-src 'self'",
+  `script-src 'self' https://challenges.cloudflare.com${import.meta.env.DEV ? " 'unsafe-inline'" : ''}`,
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data: blob: https:",
+  "frame-src https://www.google.com https://www.youtube-nocookie.com https://challenges.cloudflare.com",
+  `connect-src 'self'${import.meta.env.DEV ? ' ws: wss:' : ''}`,
+  "form-action 'self'",
+  "manifest-src 'self'",
+  "worker-src 'self'",
+  "frame-ancestors 'none'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  'upgrade-insecure-requests',
+].join('; ');
+
 export const onRequest = defineMiddleware(async (ctx, next) => {
   // www.warsawbands.org → warsawbands.org, keeping the path.
   if (ctx.url.hostname.startsWith('www.')) {
@@ -33,7 +55,7 @@ export const onRequest = defineMiddleware(async (ctx, next) => {
   try {
     // No other site may show our pages in a frame (editors click Publish/Delete on the real pages), no plugins,
     // no <base> tricks; browsers must stick to https and the declared file types.
-    const csp = "frame-ancestors 'none'; object-src 'none'; base-uri 'self'";
+    const csp = CSP;
     const own = res.headers.get('Content-Security-Policy'); // e.g. uploaded SVGs are sandboxed (media/[...key].ts)
     res.headers.set('Content-Security-Policy', own ? `${own}; ${csp}` : csp);
     res.headers.set('X-Frame-Options', 'DENY');

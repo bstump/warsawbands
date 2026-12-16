@@ -1,0 +1,14 @@
+#!/bin/sh
+# Runs the whole test suite before every push (also from VS Code's Push / Sync). If a test fails, the push stops.
+# Turned on by `git config core.hooksPath .githooks` (npm install does this via the "prepare" script).
+export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"   # VS Code may not have the shell's PATH
+cd "$(git rev-parse --show-toplevel)" || exit 1
+echo "Running tests before push (npm test)..."
+if npm test > .git/last-test-run.log 2>&1; then
+  grep -E "^ℹ (tests|pass)" .git/last-test-run.log
+  exit 0
+fi
+grep -E "^✖|^ℹ (tests|pass|fail)" .git/last-test-run.log | head -40
+echo ""
+echo "Tests failed, so the push was stopped. Full output: .git/last-test-run.log"
+exit 1
