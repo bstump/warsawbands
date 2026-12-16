@@ -5,18 +5,19 @@ import { getSessionUser, userCount, SESSION_COOKIE } from './lib/auth';
 const OPEN = new Set(['/admin/login', '/admin/setup', '/admin/invite']);
 
 /** Content-Security-Policy for every response. Scripts only from our own files (no inline scripts or onclick=)
- *  and Cloudflare Turnstile (contact form). Styles allow inline style="" (used throughout the pages and the editor).
+ *  Cloudflare Turnstile (contact form) and Cloudflare Web Analytics (its beacon script, which Cloudflare adds to the pages
+ *  itself, and where it reports to). Styles allow inline style="" (used throughout the pages and the editor).
  *  Frames: Google Maps (contact, events), YouTube (lineup video sections), Turnstile. Fonts: Google Fonts.
  *  Images: our own (R2 uploads are served from /media), data:/blob: (QR codes, editor previews) and https: (pasted links).
  *  In dev, Vite and the dev toolbar need inline scripts. */
 const CSP = [
   "default-src 'self'",
-  `script-src 'self' https://challenges.cloudflare.com${import.meta.env.DEV ? " 'unsafe-inline'" : ''}`,
+  `script-src 'self' https://challenges.cloudflare.com https://static.cloudflareinsights.com${import.meta.env.DEV ? " 'unsafe-inline'" : ''}`,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' https://fonts.gstatic.com",
   "img-src 'self' data: blob: https:",
   "frame-src https://www.google.com https://www.youtube-nocookie.com https://challenges.cloudflare.com",
-  `connect-src 'self'${import.meta.env.DEV ? ' ws: wss:' : ''}`,
+  `connect-src 'self' https://cloudflareinsights.com${import.meta.env.DEV ? ' ws: wss:' : ''}`,
   "form-action 'self'",
   "manifest-src 'self'",
   "worker-src 'self'",

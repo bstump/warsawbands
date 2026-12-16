@@ -64,7 +64,8 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   Worker secret `TURNSTILE_SECRET_KEY` (skipped if unset). `.dev.vars` has the always-pass test keys. Invisible mode requires the
   privacy policy's "Spam Protection" paragraph linking Cloudflare's Turnstile Privacy Addendum (keep it).
 - Security headers are set in `src/middleware.ts` (no framing, nosniff, Referrer-Policy, HSTS) with a full
-  **Content-Security-Policy**: scripts only from our own files + Cloudflare Turnstile (no inline `<script>` and no `onclick=`;
+  **Content-Security-Policy**: scripts only from our own files + Cloudflare Turnstile + Cloudflare Web Analytics (its beacon is added by Cloudflare
+  at the edge, so it's not in our code or local builds) (no inline `<script>` and no `onclick=`;
   `vite.build.assetsInlineLimit: 0` in `astro.config.mjs` keeps Astro from inlining small scripts), Google Fonts, frames
   for Google Maps / YouTube (nocookie) / Turnstile. Styles keep `'unsafe-inline'` (inline `style=""` is used throughout).
   A new outside service (script, frame, font) must be added to the CSP list. In dev, scripts also allow `'unsafe-inline'` (Vite).

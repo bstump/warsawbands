@@ -15,7 +15,8 @@ test('every page sends a full Content-Security-Policy', async () => {
     const csp = dirs(r.headers.get('content-security-policy') ?? '');
     assert.deepEqual(csp['default-src'], ["'self'"], path);
     // In dev, Vite and the dev toolbar add 'unsafe-inline' (see the next test); in production scripts come only from our own files + Turnstile.
-    assert.deepEqual(csp['script-src'].filter((v) => v !== "'unsafe-inline'"), ["'self'", 'https://challenges.cloudflare.com'], path);
+    assert.deepEqual(csp['script-src'].filter((v) => v !== "'unsafe-inline'"), ["'self'", 'https://challenges.cloudflare.com', 'https://static.cloudflareinsights.com'], path);
+    assert.ok(csp['connect-src'].includes('https://cloudflareinsights.com'), `${path}: Web Analytics can report`);
     assert.ok(!csp['script-src'].includes("'unsafe-eval'"), path);
     for (const k of ['frame-ancestors', 'object-src']) assert.deepEqual(csp[k], ["'none'"], `${path} ${k}`);
     assert.deepEqual(csp['base-uri'], ["'self'"], path);
