@@ -27,12 +27,26 @@ const hostLines = hostWords.length > 2 ? [hostWords.slice(0, 2).join(' '), hostW
 const when = `${fmtDow(e.date)}, ${fmtShort(e.date)}${e.time && !e.time_tbd ? ` · ${fmtTime(e.time, 0)}` : ''}`;
 const where = e.location || `${e.city}, ${e.state}`;
 const titleSize = e.title.length <= 12 ? 34 : e.title.length <= 18 ? 27 : 22;
-const pages: { head: string; tickets: Awaited<ReturnType<typeof blockTickets>>; seller: string }[] = [];
+// Layout: each block starts a new page ("blocks"), or all blocks run on together to save paper ("together").
+// The choice is remembered in a cookie, so "Print tickets" and the make dialog open the way it was last printed.
+const asked = Astro.url.searchParams.get('layout');
+if (asked === 'blocks' || asked === 'together') Astro.cookies.set('wb_print_layout', asked, { path: '/', maxAge: 60 * 60 * 24 * 365, sameSite: 'lax', httpOnly: true });
+const layout = (asked ?? Astro.cookies.get('wb_print_layout')?.value) === 'together' ? 'together' : 'blocks';
+const layoutUrl = (l: string) => { const u = new URL(Astro.url); u.searchParams.set('layout', l); return u.pathname + u.search; };
+type Tix = Awaited<ReturnType<typeof blockTickets>>[number] & { seller: string; letter: string };
+const pages: { head: string; tickets: Tix[] }[] = [];
+const all: Tix[] = [];
 for (const b of blocks) {
-  const t = (await blockTickets(b.id)).filter((x) => !x.void);
+  const t = (await blockTickets(b.id)).filter((x) => !x.void).map((x) => ({ ...x, seller: b.student ?? '', letter: b.letter }));
   const code = b.student_code ? ` (${b.student_code.slice(0, 3)} ${b.student_code.slice(3)})` : '';
   const mixText = live.length > 1 && b.mix ? ` · ${b.mix}` : '';
-  for (let i = 0; i < t.length; i += 10) pages.push({ head: `${e.title} · Block ${b.letter} · ${b.student ?? 'No student'}${code} · #${no4(b.first_no)}–${no4(b.last_no)}${mixText}`, tickets: t.slice(i, i + 10), seller: b.student ?? '' });
+  if (layout === 'together') all.push(...t);
+  else for (let i = 0; i < t.length; i += 10) pages.push({ head: `${e.title} · Block ${b.letter} · ${b.student ?? 'No student'}${code} · #${no4(b.first_no)}–${no4(b.last_no)}${mixText}`, tickets: t.slice(i, i + 10) });
+}
+for (let i = 0; i < all.length; i += 10) {
+  const t = all.slice(i, i + 10);
+  const letters = [...new Set(t.map((x) => x.letter))];
+  pages.push({ head: `${e.title} · ${letters.length > 1 ? 'Blocks' : 'Block'} ${letters.join(', ')} · #${no4(t[0].no)}–${no4(t[t.length - 1].no)}`, tickets: t });
 }
 await markPrinted(blocks.map((b) => b.id));
 ---
@@ -46,6 +60,9 @@ await markPrinted(blocks.map((b) => b.id));
   body { margin: 0; background: #ddd; font-family: Archivo, system-ui, sans-serif; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .bar { position: sticky; top: 0; background: #000; color: #fbefc4; padding: 12px 20px; display: flex; gap: 14px; align-items: center; font-weight: 700; z-index: 2; }
   .bar button { font: 800 15px Archivo, sans-serif; padding: 10px 20px; border-radius: 999px; border: 2px solid #000; background: #e2571a; cursor: pointer; }
+  .lay { display: inline-flex; border: 2px solid #fbefc4; border-radius: 999px; overflow: hidden; flex: none; }
+  .lay a { color: #fbefc4; text-decoration: none; font-size: 14px; font-weight: 800; padding: 8px 14px; white-space: nowrap; }
+  .lay a[aria-current] { background: #fbefc4; color: #000; }
   .sheet { width: 8.5in; height: 11in; background: #fff; margin: 20px auto; padding: .5in 0; position: relative; break-after: page; overflow: hidden; }
   .head { position: absolute; top: .2in; left: .75in; right: .75in; display: flex; justify-content: space-between; align-items: baseline; font-size: 10px; font-weight: 700; color: #000; }
   .grid { display: grid; grid-template-columns: 4.25in 4.25in; grid-auto-rows: 2in; }
@@ -87,7 +104,7 @@ await markPrinted(blocks.map((b) => b.id));
   @media print { body { background: #fff; } .bar { display: none; } .sheet { margin: 0; } .t, .s { outline: none; } }
 </style></head>
 <body>
-  <div class="bar">{pages.length ? <><button type="button" onclick="window.print()">Print</button><span>{pages.reduce((n, p) => n + p.tickets.length, 0)} tickets on {pages.length} {pages.length === 1 ? 'page' : 'pages'} · Avery 5371 cards · print at 100% (not “fit to page”), margins None</span></> : <span>No tickets to print yet. Make ticket blocks on the event page first.</span>}</div>
+  <div class="bar">{pages.length ? <><button type="button" onclick="window.print()">Print</button>{blocks.length > 1 && <span class="lay" role="group" aria-label="Layout"><a href={layoutUrl('blocks')} aria-current={layout === 'blocks' ? 'true' : undefined}>One block per page</a><a href={layoutUrl('together')} aria-current={layout === 'together' ? 'true' : undefined}>All blocks together</a></span>}<span>{pages.reduce((n, p) => n + p.tickets.length, 0)} tickets on {pages.length} {pages.length === 1 ? 'page' : 'pages'} · Avery 5371 cards · print at 100% (not “fit to page”), margins None</span></> : <span>No tickets to print yet. Make ticket blocks on the event page first.</span>}</div>
   {pages.map((p, i) => (
     <div class="sheet">
       <div class="head"><span>{p.head}</span><span>Page {i + 1} of {pages.length}</span></div>
@@ -101,11 +118,11 @@ await markPrinted(blocks.map((b) => b.id));
               <div class="meta">{when}<br>{where}</div>
               {typeOf(t.type_id) && live.length > 1 ? <>
                 <div class="kind"><b>{typeOf(t.type_id)!.name}</b><strong>{money(t.price ?? typeOf(t.type_id)!.price)}</strong>{typeOf(t.type_id)!.note && <span>{typeOf(t.type_id)!.note}</span>}</div>
-                <div class="seller">{p.seller ? `Sold by ${p.seller}` : ''}</div>
+                <div class="seller">{t.seller ? `Sold by ${t.seller}` : ''}</div>
               </> : live.length > 1 ? <>
-                {!many && <div class="foot"><span>{p.seller ? `Sold by ${p.seller}` : ''}</span></div>}
+                {!many && <div class="foot"><span>{t.seller ? `Sold by ${t.seller}` : ''}</span></div>}
                 <div class:list={['kinds', { many }]}>{live.map((ty) => <span><i></i>{ty.name} {money(ty.price)}</span>)}</div>
-              </> : <div class="foot"><span>{p.seller ? `Sold by ${p.seller}` : ''}</span><strong>{money(t.price ?? live[0]?.price ?? 0)}</strong></div>}
+              </> : <div class="foot"><span>{t.seller ? `Sold by ${t.seller}` : ''}</span><strong>{money(t.price ?? live[0]?.price ?? 0)}</strong></div>}
             </div>
             <div class="r">
               <Fragment set:html={qrSvg(t.code, 78)} />
