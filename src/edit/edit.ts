@@ -6,7 +6,7 @@
      data-e-input="entity:id:field"  form input in an editor-only panel
      data-section + data-sf / data-sf-rich / data-sf-input   fields inside a lineup page section (JSON)
      data-act="…"                    buttons: add, hide, show, delete, move, details…  */
-import { api, upload, pickFiles, esc } from './api';
+import { api, upload, pickFiles, esc, reloadInPlace } from './api';
 import { syncSummary } from './sync-summary';
 import { mountInline } from './rte';
 import { openManage } from './manage';
@@ -28,7 +28,7 @@ setCount(Number(dot.dataset.drafts || 0));
 
 let pending = 0;
 window.addEventListener('beforeunload', (e) => { if (pending) e.preventDefault(); });
-const reload = () => location.reload();
+const reload = () => reloadInPlace();
 
 async function draft(ref: string, field: string, value: unknown) {
   const [entity, id] = ref.split(':');

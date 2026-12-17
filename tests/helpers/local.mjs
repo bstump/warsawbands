@@ -110,3 +110,25 @@ export function removeEditor(e) {
     DELETE FROM drafts WHERE user_id IN (SELECT id FROM users WHERE email = ${q(e.tag + '@example.com')});
     DELETE FROM users WHERE email = ${q(e.tag + '@example.com')};`);
 }
+
+/** A headless Chromium for tests that need a real browser (Playwright). Uses Playwright's own browser if it's
+ *  installed (`npx playwright install chromium`), otherwise any Chromium already in Playwright's cache. */
+export async function launchBrowser() {
+  const { chromium } = await import('playwright');
+  const { existsSync, readdirSync } = await import('node:fs');
+  const { homedir } = await import('node:os');
+  let executablePath;
+  if (!existsSync(chromium.executablePath())) {
+    const cache = join(homedir(), 'Library/Caches/ms-playwright');
+    const shells = existsSync(cache) ? readdirSync(cache).filter((d) => d.startsWith('chromium_headless_shell-')).sort().reverse() : [];
+    for (const d of shells) {
+      for (const sub of readdirSync(join(cache, d))) {
+        const p = join(cache, d, sub, 'chrome-headless-shell');
+        if (existsSync(p)) { executablePath = p; break; }
+      }
+      if (executablePath) break;
+    }
+    if (!executablePath) throw new Error('No Chromium for the browser tests: run `npx playwright install chromium`.');
+  }
+  return chromium.launch({ executablePath });
+}

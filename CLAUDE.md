@@ -39,6 +39,10 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
 - **Drafts:** text/photo/field edits save to the `drafts` table (`src/lib/drafts.ts`). Editors see pages with drafts applied
   (`loadDrafts(editing)` → `drafts.apply/all/setting`). **Publish** copies drafts into the real tables.
   New items are created hidden (`published = 0`) with a `_publish` draft.
+- **No jumping (Bobbie, Dec 17, 2026):** edits must not reload the page or scroll to the top. The event page's Tickets
+  section refreshes in place after a change (`refresh` in `tickets-admin.ts` fetches the page and swaps the section and
+  the Buy box, keeping the open tab and search). Everything else uses `reloadInPlace()` (`src/edit/api.ts`), which reloads
+  back at the same scroll spot (instant, not the site's smooth scroll). Never call a bare `location.reload()`.
 - Live immediately (not drafted): hide/show, delete, reorder, event photos + captions, site settings. Bobbie hasn't asked to change this.
 - **ParentSquare calendar sync** (`src/lib/calendar-sync.ts`, hourly cron in `src/worker.ts`): events from the band's
   ParentSquare .ics feed come in hidden (`sync_state = 'pending'`); editors Approve or Dismiss them on the Events page.
@@ -164,5 +168,6 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   (output in `.git/last-test-run.log`). Never push with `--no-verify`. Tests run against the local dev server and local D1 (starts
   `astro dev --background` if it isn't running) and make and remove their own data via `tests/helpers/local.mjs`
   (`makeFixture`/`cleanup`: a tagged test event, students and admin sign-in), so they never touch real data.
+  Browser tests use Playwright (dev dependency) via `launchBrowser()` in the helpers (e.g. `tests/edit-no-jump.test.mjs`).
 - Work on `main` (Bobbie doesn't want a separate branch). Bobbie commits/pushes from VS Code.
 - Keep the mockups and the built site in sync when the design changes.

@@ -1,8 +1,16 @@
 /* The event page's Tickets section for editors: settings, tabs, Make ticket blocks, block Sales, ⋯ menu, Resend. */
-import { api, esc } from './api';
+import { api, esc, reloadInPlace } from './api';
 
+const VIEW = 'wb_tix_view'; // the open tab and search, kept across a reload
 const root = document.querySelector<HTMLElement>('[data-tix]');
-if (root) init(root);
+if (root) {
+  init(root);
+  if (location.hash === '#tickets') root.scrollIntoView(); // e.g. back from the door scanner
+  try {
+    const v = JSON.parse(sessionStorage.getItem(VIEW) || 'null'); sessionStorage.removeItem(VIEW);
+    if (v?.path === location.pathname) showView(root, v.tab, v.q);
+  } catch { /* private mode */ }
+}
 
 type St = { id: number; name: string; code: string };
 type Ty = { id: number; name: string; note?: string; price: number; online: number };
@@ -16,11 +24,40 @@ const toast = (msg: string, bad = false) => {
   clearTimeout((t as any)._h); (t as any)._h = setTimeout(() => (t.hidden = true), 3200);
 };
 
+async function refresh(old: HTMLElement) {
+  const res = await fetch(location.pathname + location.search, { credentials: 'same-origin', headers: { accept: 'text/html' } });
+  if (!res.ok) throw new Error(String(res.status));
+  const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+  const fresh = doc.querySelector<HTMLElement>('[data-tix]'), buyNew = doc.getElementById('buy'), buyOld = document.getElementById('buy');
+  const tab = old.querySelector('[data-tab][aria-selected=true]')?.getAttribute('data-tab');
+  const q = old.querySelector<HTMLInputElement>('[data-search]')?.value ?? '';
+  if (!fresh || !buyNew !== !buyOld) {
+    try { sessionStorage.setItem(VIEW, JSON.stringify({ path: location.pathname, tab, q })); } catch { /* private mode */ }
+    return reloadInPlace();
+  }
+  const y = window.scrollY;
+  const live = document.importNode(fresh, true);
+  old.replaceWith(live);
+  if (buyOld && buyNew) { buyOld.innerHTML = buyNew.innerHTML; document.dispatchEvent(new Event('wb:buy-refresh')); }
+  init(live);
+  showView(live, tab, q);
+  window.scrollTo({ top: y, behavior: 'instant' });
+}
+/** The open tab and search, put back after a refresh (or after a reload: kept in sessionStorage as VIEW). */
+function showView(root: HTMLElement, tab?: string | null, q?: string) {
+  if (tab) root.querySelector<HTMLElement>(`[data-tab="${tab}"]`)?.click();
+  const search = root.querySelector<HTMLInputElement>('[data-search]');
+  if (search && q) { search.value = q; search.dispatchEvent(new Event('input')); }
+}
+
 function init(root: HTMLElement) {
   const eventId = Number(root.dataset.tix);
   const students: St[] = JSON.parse(root.dataset.students || '[]');
   let types: Ty[] = JSON.parse(root.dataset.types || '[]');
-  const reload = () => { location.hash = 'tickets'; location.reload(); };
+  // After a change the Tickets section is fetched again and swapped in place (no page reload, no jump), keeping the
+  // open tab and the search. The visitors' Buy box is refreshed with it. Only when the page's layout changes (the Buy box
+  // appears or goes) is the whole page reloaded, back at the same spot.
+  const reload = () => refresh(root).catch(() => reloadInPlace());
   const save = async (patch: Record<string, unknown>, again = false) => {
     try { await api('tix-settings', { event: eventId, ...patch }); toast('Saved'); if (again) reload(); return true; }
     catch (e) { toast((e as Error).message, true); return false; }
@@ -368,6 +405,4 @@ function init(root: HTMLElement) {
       try { await api('tix-block-sales', { block: Number(b.dataset.sales), rows }); d.close(); reload(); } catch (e) { toast((e as Error).message, true); }
     });
   }));
-
-  if (location.hash === '#tickets') root.scrollIntoView();
 }

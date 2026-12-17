@@ -27,3 +27,25 @@ export function pickFiles(multiple = false): Promise<File[]> {
 }
 
 export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+
+/* Reload the page after an edit and come back to the same spot (Bobbie, Dec 17, 2026: edits must not jump to the top).
+   The spot is kept in sessionStorage for this page only and restored once the page (and its photos) has loaded. */
+const SPOT = 'wb_scroll';
+export function reloadInPlace() {
+  try { sessionStorage.setItem(SPOT, JSON.stringify({ path: location.pathname + location.search, y: window.scrollY })); } catch { /* private mode */ }
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search); // an #anchor would jump there
+  location.reload();
+}
+(() => {
+  let s: { path: string; y: number } | null = null;
+  try { s = JSON.parse(sessionStorage.getItem(SPOT) || 'null'); sessionStorage.removeItem(SPOT); } catch { return; }
+  if (!s || s.path !== location.pathname + location.search) return;
+  const y = s.y;
+  let moved = false; // stop putting the page back once the editor scrolls on their own
+  ['wheel', 'touchstart', 'keydown'].forEach((t) => window.addEventListener(t, () => (moved = true), { once: true, passive: true }));
+  const go = () => { if (!moved) window.scrollTo({ top: y, behavior: 'instant' }); }; // not the site's smooth scroll
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+  go();
+  if (document.readyState !== 'complete') window.addEventListener('load', go, { once: true });
+  setTimeout(go, 400); // late photos and fonts can still shift the page a little
+})();

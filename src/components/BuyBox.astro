@@ -52,7 +52,9 @@ const first = student?.name.split(/\s+/)[0];
   <div class="tx-fine">Secure card payment by GiveButter · Apple Pay &amp; Google Pay. Tickets are emailed right away; show them on your phone or print them.</div>
 </form>
 <script>
-  document.querySelectorAll<HTMLFormElement>('[data-buy]').forEach((f) => {
+  // Runs again when an editor's change refreshes the box in place (tickets-admin.ts sends wb:buy-refresh).
+  const bind = () => document.querySelectorAll<HTMLFormElement>('[data-buy]:not([data-bound])').forEach((f) => {
+    f.dataset.bound = '';
     const max = Number(f.dataset.max);
     const lines = [...f.querySelectorAll<HTMLElement>('[data-line]')];
     const total = f.querySelector<HTMLElement>('[data-total]')!, go = f.querySelector<HTMLButtonElement>('[data-go]')!;
@@ -84,4 +86,6 @@ const first = student?.name.split(/\s+/)[0];
       lines.forEach((l) => { if (!val(l)) input(l).disabled = true; });
     });
   });
+  bind();
+  document.addEventListener('wb:buy-refresh', bind);
 </script>

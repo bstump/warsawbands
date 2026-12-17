@@ -1,5 +1,5 @@
 /* The Manage panel: things with no page of their own — drafts, ticket sellers (students), users, contacts, calendar sync, settings. */
-import { api, esc } from './api';
+import { api, esc, reloadInPlace } from './api';
 import { syncSummary } from './sync-summary';
 
 type Tab = 'drafts' | 'students' | 'users' | 'contacts' | 'calendar' | 'settings';
@@ -70,11 +70,11 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
       ${hidden.length ? `<h3>Hidden from the site</h3><ul class="mlist">${hidden.map((h) => `
         <li class="mitem"><span class="grow"><strong>${esc(h.label)}: ${esc(h.name)}</strong></span>${h.url ? `<a class="e-pill" href="${esc(h.url)}">View</a>` : ''}<button type="button" class="e-pill" data-show="${esc(h.ref)}">Show</button></li>`).join('')}</ul>` : ''}
       <p class="mnote">Discarding a change throws away that edit. Discarding a new item leaves it hidden; delete it from its page if you don’t need it.</p>`;
-    el.querySelector('[data-pub-all]')?.addEventListener('click', async () => { await api('publish'); location.reload(); });
-    el.querySelectorAll<HTMLElement>('[data-pub]').forEach((b) => b.addEventListener('click', async () => { await api('publish', { ids: b.dataset.pub!.split(',').map(Number) }); location.reload(); }));
+    el.querySelector('[data-pub-all]')?.addEventListener('click', async () => { await api('publish'); reloadInPlace(); });
+    el.querySelectorAll<HTMLElement>('[data-pub]').forEach((b) => b.addEventListener('click', async () => { await api('publish', { ids: b.dataset.pub!.split(',').map(Number) }); reloadInPlace(); }));
     el.querySelectorAll<HTMLElement>('[data-discard]').forEach((b) => b.addEventListener('click', async () => {
       if (!confirm('Throw away these unpublished changes?')) return;
-      await api('discard', { ids: b.dataset.discard!.split(',').map(Number) }); location.reload();
+      await api('discard', { ids: b.dataset.discard!.split(',').map(Number) }); reloadInPlace();
     }));
     el.querySelectorAll<HTMLElement>('[data-show]').forEach((b) => b.addEventListener('click', async () => { await api('show', { ref: b.dataset.show }); ctx.reload(); }));
   },
