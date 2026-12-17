@@ -1,8 +1,8 @@
 // GiveButter webhooks: a delivery without GiveButter's Signature header (the webhook's signing secret) is refused
 // before anything is read or saved (local dev server + local D1; makes and removes its own data).
-import { test, before, after } from 'node:test';
+import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { BASE, sql, q, startServer, stopServer, makeFixture, cleanup, webhook, devVar } from './helpers/local.mjs';
+import { BASE, sql, q, startServer, stopServer, makeFixture, cleanup, webhook, devVar, checkTicketData } from './helpers/local.mjs';
 
 let f, adult, order, pay;
 before(async () => {
@@ -14,6 +14,7 @@ before(async () => {
   pay = { event: 'transaction.succeeded', data: { id: `${f.tag}-sig-tx`, campaign_code: f.event.gb_code, email: order.email, amount: adult.price / 100, utm_parameters: { utm_content: order.token } } };
 });
 after(() => { cleanup(f); stopServer(); });
+afterEach(() => { if (f) checkTicketData(f.event.id); }); // the ticket data stays consistent (checked in the database)
 const send = (headers) => fetch(BASE + '/api/givebutter', { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(pay) });
 const state = () => sql(`SELECT o.status, COUNT(t.id) n FROM ticket_orders o LEFT JOIN tickets t ON t.order_id = o.id WHERE o.token = ${q(order.token)} GROUP BY o.id;`)[0][0];
 

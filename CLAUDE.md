@@ -124,6 +124,8 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   and the left column prints upside down so its stubs land in the left margin (mockup row "Proposal — ticket stub in the margin", Bobbie approved Dec 15, 2026).
   The print page's bar offers **All blocks together** (default; tickets run on, 10 a sheet, to save paper;
   each ticket still says who sells it) or **One block per page**; shown when printing more than one block, remembered in the `wb_print_layout` cookie (`?layout=`).
+  "Take back unsold tickets" leaves tickets already scanned at the door (they were used). Removing a student credited on
+  anything (tickets, blocks or an online order, even unpaid) hides them (`active = 0`) instead of deleting.
   Printing never reprints sold, checked-in or void tickets (Bobbie, Dec 17, 2026); a block's Print button is disabled when
   the block is void or every ticket is sold.
   Editors record who bought paper tickets in a block's Sales dialog.
@@ -169,10 +171,12 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   built-in test runner). **Bobbie (Dec 15, 2026): tests are never one-off.** Every test written (features, fixes, security
   checks) is saved in `tests/` and committed, so it keeps guarding the site; no throwaway test scripts for things worth checking again.
   **Bobbie (Dec 17, 2026): every new feature AND every change to a feature creates or updates its tests** in the same commit.
-  **Anything that writes to the database is checked in the database**, not just by the response or the page: query the
-  rows and check every one went in correctly. E.g. adding X students with Y tickets each: all X students exist, each has
-  exactly Y tickets (right types and prices), and no ticket number or code overlaps or repeats, within the batch or with
-  tickets already there.
+  **Anything that manages data (create, read, update, delete: events, students, drafts, tickets, users, …) is checked in
+  the database**, not just by the response or the page: query the rows. Create: every item went in once, with the right
+  values. Read: what's shown matches the rows. Update: the right rows changed, to the right values, and nothing else did.
+  Delete: the rows (and what hangs off them) are gone, or kept/hidden where the site is meant to keep them. A refused
+  request changes nothing. E.g. adding X students with Y tickets each: all X students exist, each has exactly Y tickets
+  (right types and prices), and no ticket number or code overlaps or repeats, within the batch or with tickets already there.
   A **pre-push hook** (`.githooks/pre-push`, turned on by `git config core.hooksPath .githooks`, which `npm install` sets via
   `prepare`) runs `npm test` before every push to any branch, VS Code's Push/Sync included, and stops the push if a test fails
   (output in `.git/last-test-run.log`). Never push with `--no-verify`. Tests run against the local dev server and local D1 (starts

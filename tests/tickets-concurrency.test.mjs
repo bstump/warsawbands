@@ -3,13 +3,14 @@
  * tickets share a number, every order gets exactly its tickets, and repeated deliveries add nothing.
  * Runs against the local dev server and local database: `npm test`.
  */
-import { test, before, after } from 'node:test';
+import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { startServer, stopServer, makeFixture, cleanup, sql, q, edit, webhook, hex32 } from './helpers/local.mjs';
+import { startServer, stopServer, makeFixture, cleanup, sql, q, edit, webhook, hex32, checkTicketData } from './helpers/local.mjs';
 
 let f;
 before(async () => { await startServer(); f = makeFixture(); });
 after(() => { cleanup(f); stopServer(); });
+afterEach(() => { if (f) checkTicketData(f.event.id); }); // the ticket data stays consistent (checked in the database)
 
 const ORDERS = 20;
 

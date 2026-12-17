@@ -178,7 +178,7 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         const what = String(b.what);
         if (what === 'event') {
           const r = await DB().prepare(`INSERT INTO events (slug, title, date, time, time_tbd, city, state, location, page_id, published) VALUES (?, 'New event', ?, NULL, 1, 'Warsaw', 'IN', '', ?, 0)`)
-            .bind(`new-event-${Date.now().toString(36)}`, today(), b.page_id ? Number(b.page_id) : null).run();
+            .bind(`new-event-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, today(), b.page_id ? Number(b.page_id) : null).run();
           const nid = Number(r.meta.last_row_id);
           await saveDraft('event', nid, '_publish', 1, user.id);
           return json({ ok: true, url: await urlOf('event', nid) });
@@ -186,7 +186,7 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         if (what === 'page') {
           const kind = ['about', 'volunteer', 'general'].includes(b.kind) ? b.kind : 'about';
           const title = { about: 'New lineup page', volunteer: 'New volunteer role', general: 'New page' }[kind as 'about'];
-          let slug = `new-${kind}-${Date.now().toString(36)}`;
+          let slug = `new-${kind}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
           const r = await DB().prepare(`INSERT INTO pages (kind, slug, title, summary, body, sort, published) VALUES (?, ?, ?, '', '', ?, 0)`)
             .bind(kind, slug, title, await nextSort(kind)).run();
           const nid = Number(r.meta.last_row_id);
@@ -221,7 +221,7 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
       case 'duplicate': {
         if (entity !== 'event') return fail('Only events can be duplicated.');
         const r = await DB().prepare(`INSERT INTO events (slug, title, date, time, time_tbd, city, state, location, page_id, image, body, published)
-          SELECT ?, title || ' (copy)', date, time, time_tbd, city, state, location, page_id, image, body, 0 FROM events WHERE id = ?`).bind(`new-event-${Date.now().toString(36)}`, id).run();
+          SELECT ?, title || ' (copy)', date, time, time_tbd, city, state, location, page_id, image, body, 0 FROM events WHERE id = ?`).bind(`new-event-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, id).run();
         const nid = Number(r.meta.last_row_id);
         await copyMedia(id, nid);
         await saveDraft('event', nid, '_publish', 1, user.id);
@@ -241,7 +241,9 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
       /* ---------- ParentSquare calendar ---------- */
       case 'dismiss': {
         if (entity !== 'event') return fail('Only calendar events can be dismissed.');
-        await DB().prepare("UPDATE events SET published = 0, sync_state = 'dismissed' WHERE id = ? AND source_uid IS NOT NULL").bind(id).run();
+        // Only ParentSquare events can be dismissed; anything else is refused and keeps its drafts.
+        const r = await DB().prepare("UPDATE events SET published = 0, sync_state = 'dismissed' WHERE id = ? AND source_uid IS NOT NULL").bind(id).run();
+        if (!r.meta.changes) return fail('Only calendar events can be dismissed.');
         await discardEntityDrafts('event', id);
         return json({ ok: true });
       }
@@ -283,6 +285,8 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
           const p = await DB().prepare('SELECT kind FROM pages WHERE id = ?').bind(id).first<{ kind: string }>();
           if (!p || p.kind === 'system') return fail('This page can’t be deleted.');
           await DB().prepare('UPDATE events SET page_id = NULL WHERE page_id = ?').bind(id).run();
+          // Its sections go with it (cascade), and so do their drafts.
+          await DB().prepare("DELETE FROM drafts WHERE entity = 'section' AND entity_id IN (SELECT id FROM page_sections WHERE page_id = ?)").bind(id).run();
         }
         if (entity === 'event' && (await DB().prepare('SELECT source_uid FROM events WHERE id = ?').bind(id).first<{ source_uid: string | null }>())?.source_uid) {
           // From ParentSquare: keep a dismissed stub so the next sync doesn't bring it back.
@@ -292,7 +296,10 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
           return json({ ok: true });
         }
         if (entity === 'event') await DB().prepare('DELETE FROM event_media WHERE event_id = ?').bind(id).run();
-        if (entity === 'tier') await DB().prepare('DELETE FROM sponsors WHERE tier_id = ?').bind(id).run();
+        if (entity === 'tier') { // its sponsors go with it, and so do their drafts
+          await DB().prepare("DELETE FROM drafts WHERE entity = 'sponsor' AND entity_id IN (SELECT id FROM sponsors WHERE tier_id = ?)").bind(id).run();
+          await DB().prepare('DELETE FROM sponsors WHERE tier_id = ?').bind(id).run();
+        }
         await DB().prepare(`DELETE FROM ${table} WHERE id = ?`).bind(id).run();
         if (entity !== 'media') await discardEntityDrafts(entity as Entity, id);
         return json({ ok: true });

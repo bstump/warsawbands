@@ -2,13 +2,14 @@
 // starts a new line; "Assign [− 5 +] tickets to each student" also makes a block for each new student for the event page's
 // event; the Students tab is only on event pages
 // (API + real browser; local dev server + local D1; makes and removes its own data).
-import { test, before, after } from 'node:test';
+import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { BASE, sql, q, startServer, stopServer, makeFixture, cleanup, edit, launchBrowser } from './helpers/local.mjs';
+import { BASE, sql, q, startServer, stopServer, makeFixture, cleanup, edit, launchBrowser, checkTicketData } from './helpers/local.mjs';
 
 let f, browser, page;
 before(async () => { await startServer(); f = makeFixture({ types: [['Adult', 1200], ['Child', 600]], limit: 60 }); });
 after(async () => { await browser?.close(); cleanup(f); stopServer(); });
+afterEach(() => { if (f) checkTicketData(f.event.id); }); // the ticket data stays consistent (checked in the database)
 const name = (s) => `${f.tag} ${s}`; // cleanup removes students named "<tag> …"
 /**
  * Checks the database itself after students are added with blocks: every name went in exactly once, each of those

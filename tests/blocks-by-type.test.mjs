@@ -1,10 +1,10 @@
 // Ticket blocks made by type: each paper ticket's type is set when the block is made and printed on it
 // (local dev server + local D1; makes and removes its own data).
-import { test, before, after } from 'node:test';
+import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BASE, ROOT, sql, startServer, stopServer, makeFixture, cleanup, edit } from './helpers/local.mjs';
+import { BASE, ROOT, sql, startServer, stopServer, makeFixture, cleanup, edit, checkTicketData } from './helpers/local.mjs';
 
 let f, adult, child;
 before(async () => {
@@ -14,6 +14,7 @@ before(async () => {
   sql(`UPDATE ticket_types SET online = 0, note = 'Ages 5–12' WHERE id = ${child.id};`); // Child is paper only
 });
 after(() => { cleanup(f); stopServer(); });
+afterEach(() => { if (f) checkTicketData(f.event.id); }); // the ticket data stays consistent (checked in the database)
 const text = async (r) => (await r.text()).replace(/ data-astro-source-[a-z]+="[^"]*"| data-astro-cid-[a-z0-9]+/g, '');
 const page = async (path) => text(await fetch(BASE + path, { headers: { Cookie: f.cookie } }));
 const tickets = (where) => sql(`SELECT id, no, type_id, price, sold_at, block_id FROM tickets WHERE event_id = ${f.event.id} ${where} ORDER BY no`)[0];

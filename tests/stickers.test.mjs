@@ -1,7 +1,7 @@
 // Envelope stickers and the sticker link /s/<code> (local dev server + local D1; makes and removes its own data).
-import { test, before, after } from 'node:test';
+import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { BASE, sql, q, startServer, stopServer, makeFixture, cleanup, edit } from './helpers/local.mjs';
+import { BASE, sql, q, startServer, stopServer, makeFixture, cleanup, edit, checkTicketData } from './helpers/local.mjs';
 
 let a, b;
 const start = Math.floor(Date.now() / 1000);
@@ -15,6 +15,7 @@ after(() => {
   sql(`DELETE FROM guard_fails WHERE kind = 'seller' AND at >= ${start};`); // the wrong-code test's guesses
   stopServer();
 });
+afterEach(() => { if (a) checkTicketData(a.event.id); if (b) checkTicketData(b.event.id); }); // the ticket data stays consistent
 const get = (path, cookie) => fetch(BASE + path, { redirect: 'manual', headers: cookie ? { Cookie: cookie } : {} });
 // The dev server tags elements with data-astro-source-* attributes; drop them so tests read like the built site.
 const text = async (r) => (await r.text()).replace(/ data-astro-source-[a-z]+="[^"]*"/g, '');

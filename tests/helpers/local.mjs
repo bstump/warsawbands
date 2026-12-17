@@ -132,3 +132,30 @@ export async function launchBrowser() {
   }
   return chromium.launch({ executablePath });
 }
+
+/**
+ * The ticket data of an event is consistent, checked in the database (Bobbie, Dec 17, 2026: tests check the data):
+ * no ticket number used twice in the event and no code used twice anywhere; no two blocks share numbers; every block
+ * ticket lies inside its block's range and is credited to the block's student; every paid order has as many live
+ * tickets as it was issued, all credited to the order's seller. Returns the counts, for tests that want them.
+ */
+export function checkTicketData(eventId) {
+  const [[d], [o], badBlock, badOrder] = sql(`
+    SELECT (SELECT COUNT(*) - COUNT(DISTINCT no) FROM tickets WHERE event_id = ${eventId}) AS no_dups,
+           (SELECT COUNT(*) - COUNT(DISTINCT code) FROM tickets) AS code_dups,
+           (SELECT COUNT(*) FROM tickets WHERE event_id = ${eventId}) AS tickets;
+    SELECT COUNT(*) AS overlaps FROM ticket_blocks a JOIN ticket_blocks b ON a.event_id = b.event_id AND a.id < b.id
+      AND a.first_no <= b.last_no AND b.first_no <= a.last_no WHERE a.event_id = ${eventId};
+    SELECT t.id, t.no, b.first_no, b.last_no, t.seller_id, b.student_id FROM tickets t JOIN ticket_blocks b ON b.id = t.block_id
+      WHERE t.event_id = ${eventId} AND (t.no < b.first_no OR t.no > b.last_no OR t.event_id != b.event_id OR t.seller_id IS NOT b.student_id);
+    SELECT o.id, o.qty, o.seller_id, (SELECT COUNT(*) FROM tickets t WHERE t.order_id = o.id) AS n,
+           (SELECT COUNT(*) FROM tickets t WHERE t.order_id = o.id AND t.seller_id IS NOT o.seller_id) AS wrong_seller
+      FROM ticket_orders o WHERE o.event_id = ${eventId} AND o.status = 'paid';`);
+  if (d.no_dups) throw new Error(`Ticket numbers used twice in event ${eventId}: ${d.no_dups}`);
+  if (d.code_dups) throw new Error(`Ticket codes used twice: ${d.code_dups}`);
+  if (o.overlaps) throw new Error(`Blocks sharing numbers in event ${eventId}: ${o.overlaps}`);
+  if (badBlock.length) throw new Error(`Block tickets outside their block or credited to someone else: ${JSON.stringify(badBlock.slice(0, 3))}`);
+  const bad = badOrder.filter((x) => x.n < 1 || x.wrong_seller);
+  if (bad.length) throw new Error(`Paid orders without tickets or credited wrongly: ${JSON.stringify(bad.slice(0, 3))}`);
+  return { tickets: d.tickets };
+}

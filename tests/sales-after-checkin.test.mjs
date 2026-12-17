@@ -1,10 +1,10 @@
 // A paper ticket scanned at the door before its sale was recorded can still be credited in the block's Sales dialog;
 // a checked-in ticket that's sold can't be un-sold (local dev server + local D1; makes and removes its own data).
-import { test, before, after } from 'node:test';
+import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ROOT, sql, startServer, stopServer, makeFixture, cleanup, edit } from './helpers/local.mjs';
+import { ROOT, sql, startServer, stopServer, makeFixture, cleanup, edit, checkTicketData } from './helpers/local.mjs';
 
 let f, block, t1, t2;
 before(async () => {
@@ -16,6 +16,7 @@ before(async () => {
   sql(`UPDATE tickets SET checked_in_at = datetime('now') WHERE block_id = ${block};`); // both scanned, neither recorded as sold
 });
 after(() => { cleanup(f); stopServer(); });
+afterEach(() => { if (f) checkTicketData(f.event.id); }); // the ticket data stays consistent (checked in the database)
 const row = (id) => sql(`SELECT sold_at, buyer_name, checked_in_at, type_id, price FROM tickets WHERE id = ${id}`)[0][0];
 const save = (rows) => edit(f, { action: 'tix-block-sales', block, rows });
 

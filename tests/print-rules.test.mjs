@@ -1,11 +1,11 @@
 // Ticket blocks and printing (Bobbie, Dec 17, 2026): blocks always take the next free numbers (no "Numbers start at");
 // sold, checked-in and void tickets are never reprinted; a block's Print button is disabled when it's void or sold out;
 // the code cards page is gone (local dev server + local D1; makes and removes its own data).
-import { test, before, after } from 'node:test';
+import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { BASE, ROOT, sql, startServer, stopServer, makeFixture, cleanup, edit } from './helpers/local.mjs';
+import { BASE, ROOT, sql, startServer, stopServer, makeFixture, cleanup, edit, checkTicketData } from './helpers/local.mjs';
 
 let f, a, b, c;
 before(async () => {
@@ -15,6 +15,7 @@ before(async () => {
   [a, b] = r.body.blocks;
 });
 after(() => { cleanup(f); stopServer(); });
+afterEach(() => { if (f) checkTicketData(f.event.id); }); // the ticket data stays consistent (checked in the database)
 const get = async (path) => (await (await fetch(BASE + path, { headers: { Cookie: f.cookie } })).text())
   .replace(/ data-astro-source-[a-z]+="[^"]*"| data-astro-cid-[a-z0-9]+/g, '');
 const printed = (html) => [...html.matchAll(/<div class="no">No\. (\d{4})<\/div>/g)].map((m) => Number(m[1]));

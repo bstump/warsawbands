@@ -1,7 +1,7 @@
 // Paper-only ticket types: Adult sold online, Child only on paper (local dev server + local D1; own data, removed after).
-import { test, before, after } from 'node:test';
+import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { BASE, sql, startServer, stopServer, makeFixture, cleanup, edit, webhook } from './helpers/local.mjs';
+import { BASE, sql, startServer, stopServer, makeFixture, cleanup, edit, webhook, checkTicketData } from './helpers/local.mjs';
 
 let f, adult, child, free;
 before(async () => {
@@ -10,6 +10,7 @@ before(async () => {
   [adult, child, free] = f.types;
 });
 after(() => { cleanup(f); stopServer(); });
+afterEach(() => { if (f) checkTicketData(f.event.id); }); // the ticket data stays consistent (checked in the database)
 const text = async (r) => (await r.text()).replace(/ data-astro-source-[a-z]+="[^"]*"/g, '');
 const page = async (path, cookie) => text(await fetch(BASE + path, { redirect: 'manual', headers: cookie ? { Cookie: cookie } : {} }));
 const setTypes = (rows) => edit(f, { action: 'tix-types', event: f.event.id, types: rows });

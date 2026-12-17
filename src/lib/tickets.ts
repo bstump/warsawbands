@@ -131,9 +131,21 @@ export async function onlineNote(e: TicketEvent) {
     : st.closed ? 'The online sales close time has passed.' : 'Online sales are closed.';
   return { open: false, text: `The Buy tickets box isn’t showing: ${why}` };
 }
+/** 'YYYY-MM-DDTHH:MM' that is a real date and time. */
+const validLocalTime = (t: string) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(t);
+  if (!m) return false;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]));
+  return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3] && +m[4] < 24 && +m[5] < 60;
+};
 export async function saveTicketSettings(eventId: number, s: Partial<TicketSettings>) {
   const cur = await getTicketEvent(eventId);
   if (!cur) throw new Error('Event not found.');
+  // A limit is a whole number of tickets (blank: no limit); the close time is local 'YYYY-MM-DDTHH:MM' (blank: none).
+  if (s.tix_limit !== undefined && s.tix_limit !== null && String(s.tix_limit).trim() !== '' && !(Number(String(s.tix_limit).trim()) >= 0))
+    throw new Error('Use a whole number of tickets for the limit, or leave it blank.');
+  if (s.tix_close !== undefined && s.tix_close !== null && s.tix_close !== '' && !validLocalTime(String(s.tix_close)))
+    throw new Error('Pick a date and time for online sales to close, or leave it blank.');
   const v = {
     tix_on: s.tix_on === undefined ? cur.tix_on : s.tix_on ? 1 : 0,
     tix_limit: s.tix_limit === undefined ? cur.tix_limit : s.tix_limit ? Math.max(1, Math.round(Number(s.tix_limit))) : null,
@@ -320,7 +332,8 @@ export async function reassignBlock(blockId: number, studentId: number) {
 }
 /** The student hands back the tickets they didn't sell: those can't be used at the door any more. */
 export async function takeBackUnsold(blockId: number) {
-  const r = await DB().prepare('UPDATE tickets SET void = 1 WHERE block_id = ? AND sold_at IS NULL AND void = 0').bind(blockId).run();
+  // A ticket already scanned at the door was used, so it isn't taken back (its sale can still be recorded).
+  const r = await DB().prepare('UPDATE tickets SET void = 1 WHERE block_id = ? AND sold_at IS NULL AND checked_in_at IS NULL AND void = 0').bind(blockId).run();
   return r.meta.changes ?? 0;
 }
 export async function voidBlock(blockId: number) {
@@ -385,9 +398,10 @@ export async function newCodeFor(id: number) {
   await DB().prepare('UPDATE students SET code = ? WHERE id = ?').bind(code, id).run();
   return code;
 }
-/** Students with tickets are kept (hidden) for the records; others are deleted. */
+/** Students with tickets, blocks or orders are kept (hidden) for the records; others are deleted. */
 export async function removeStudent(id: number) {
-  const used = await DB().prepare('SELECT 1 FROM tickets WHERE seller_id = ? UNION SELECT 1 FROM ticket_blocks WHERE student_id = ? LIMIT 1').bind(id, id).first();
+  // Credited anywhere (tickets, blocks, or an online order, paid or not): kept for the records, hidden.
+  const used = await DB().prepare('SELECT 1 FROM tickets WHERE seller_id = ? UNION SELECT 1 FROM ticket_blocks WHERE student_id = ? UNION SELECT 1 FROM ticket_orders WHERE seller_id = ? LIMIT 1').bind(id, id, id).first();
   if (used) await DB().prepare('UPDATE students SET active = 0 WHERE id = ?').bind(id).run();
   else await DB().prepare('DELETE FROM students WHERE id = ?').bind(id).run();
 }

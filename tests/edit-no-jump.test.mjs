@@ -1,11 +1,11 @@
 // Editing doesn't reload the page or jump to the top (Bobbie, Dec 17, 2026). The event page's Tickets section refreshes
 // in place after a change, keeping the scroll spot, and still works afterwards; other edits reload back at the same spot
 // (real browser + local dev server + local D1; makes and removes its own data).
-import { test, before, after } from 'node:test';
+import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { BASE, ROOT, sql, startServer, stopServer, makeFixture, cleanup, edit, launchBrowser } from './helpers/local.mjs';
+import { BASE, ROOT, sql, startServer, stopServer, makeFixture, cleanup, edit, launchBrowser, checkTicketData } from './helpers/local.mjs';
 
 let f, browser, page, blocks;
 before(async () => {
@@ -20,6 +20,7 @@ before(async () => {
   await page.goto(`${BASE}/events/${f.event.slug}`, { waitUntil: 'networkidle' });
 });
 after(async () => { await browser?.close(); cleanup(f); stopServer(); });
+afterEach(() => { if (f) checkTicketData(f.event.id); }); // the ticket data stays consistent (checked in the database)
 
 const row = (id) => page.locator(`[data-panel=blocks] tr:has([data-menu="${id}"])`);
 async function menu(id, item) {

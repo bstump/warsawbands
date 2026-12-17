@@ -1,9 +1,9 @@
 // Printed tickets: each ticket's stub (the sheet's perforated side margin) shows its type and number sideways,
 // and the left column is printed upside down so its stubs land in the left margin
 // (local dev server + local D1; makes and removes its own data).
-import { test, before, after } from 'node:test';
+import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { BASE, sql, startServer, stopServer, makeFixture, cleanup, edit } from './helpers/local.mjs';
+import { BASE, sql, startServer, stopServer, makeFixture, cleanup, edit, checkTicketData } from './helpers/local.mjs';
 
 let two, one;
 before(async () => {
@@ -12,6 +12,7 @@ before(async () => {
   one = makeFixture({ types: [['General admission', 500]] });
 });
 after(() => { cleanup(two); cleanup(one); stopServer(); });
+afterEach(() => { if (one) checkTicketData(one.event.id); if (two) checkTicketData(two.event.id); }); // the ticket data stays consistent (checked in the database)
 const page = async (f, path) => (await (await fetch(BASE + path, { headers: { Cookie: f.cookie } })).text()).replace(/ data-astro-source-[a-z]+="[^"]*"| data-astro-cid-[a-z0-9]+/g, '');
 const block = async (f, types) => {
   const r = await edit(f, { action: 'tix-blocks', event: f.event.id, students: [f.students[0].id], types: types.map(([t, n]) => ({ id: t.id, n })) });

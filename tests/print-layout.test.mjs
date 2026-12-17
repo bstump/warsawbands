@@ -1,8 +1,8 @@
 // Printing tickets: all blocks run on together to save paper (default), or one block per page; the choice is remembered
 // (local dev server + local D1; makes and removes its own data).
-import { test, before, after } from 'node:test';
+import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { BASE, startServer, stopServer, makeFixture, cleanup, edit } from './helpers/local.mjs';
+import { BASE, startServer, stopServer, makeFixture, cleanup, edit, checkTicketData } from './helpers/local.mjs';
 
 let f, blocks;
 before(async () => {
@@ -15,6 +15,7 @@ before(async () => {
   assert.equal(blocks.length, 3);
 });
 after(() => { cleanup(f); stopServer(); });
+afterEach(() => { if (f) checkTicketData(f.event.id); }); // the ticket data stays consistent (checked in the database)
 const get = async (path, cookie = f.cookie) => {
   const r = await fetch(BASE + path, { headers: { Cookie: cookie } });
   return { html: (await r.text()).replace(/ data-astro-source-[a-z]+="[^"]*"| data-astro-cid-[a-z0-9]+/g, ''), setCookie: r.headers.get('set-cookie') ?? '' };
