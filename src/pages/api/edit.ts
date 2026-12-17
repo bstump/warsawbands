@@ -159,13 +159,14 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         // One name per line; with `blocks: { event, n }` each new student also gets a block of n tickets for that event.
         const lines = String(b.text ?? '').split(/\r?\n/).map((l) => l.split('\t')[0].trim()).filter(Boolean).slice(0, 300);
         if (!lines.length) return fail('Type at least one name, one per line.');
-        const want = b.blocks ? { event: Number(b.blocks.event), n: Number(b.blocks.n) } : null;
+        // blocks.types: [{ id, n }] per ticket type (a plain blocks.n is that many of the first type).
+        const want = b.blocks ? { event: Number(b.blocks.event), mix: Array.isArray(b.blocks.types) ? b.blocks.types.map((m: any) => ({ type_id: Number(m.id), n: Number(m.n) })) : Number(b.blocks.n) } : null;
         if (want) { // checked before adding anyone, so a bad number adds nobody
-          try { await T.checkBlocks(want.event, lines.length, want.n); } catch (x) { return fail((x as Error).message); }
+          try { await T.checkBlocks(want.event, lines.length, want.mix); } catch (x) { return fail((x as Error).message); }
         }
         const ids: number[] = [];
         for (const l of lines) ids.push((await T.addStudent(l)).id);
-        const blocks = want ? await T.makeBlocks(want.event, ids, want.n) : [];
+        const blocks = want ? await T.makeBlocks(want.event, ids, want.mix) : [];
         return json({ ok: true, n: lines.length, blocks });
       }
       case 'tix-student-update': await T.updateStudent(Number(b.id), String(b.name ?? '')); return json({ ok: true });

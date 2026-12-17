@@ -59,8 +59,7 @@ export function openManage(isAdmin: boolean, setCount: (n: number) => void, star
 type Ctx = { setCount: (n: number) => void; reload: () => void };
 /** What Students just did, shown at the top of the tab after it redraws ("Added 4 students and made 4 blocks…"). */
 let studentsDone: { text: string; print: string } | null = null;
-/** "Adult tickets" (an event with several types makes blocks of its first type) or "tickets". */
-const kind = (e: { type_name: string | null; types: number }, n = 5) => `${e.types > 1 && e.type_name ? `${e.type_name} ` : ''}${n === 1 ? 'ticket' : 'tickets'}`;
+const money = (c: number) => `$${(c / 100).toFixed(c % 100 ? 2 : 0)}`;
 
 const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
   async drafts(el, ctx) {
@@ -88,7 +87,7 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
 
   async students(el, ctx) {
     type St = { id: number; name: string; code: string; sold: number };
-    type Ev = { id: number; title: string; slug: string; type_name: string | null; types: number };
+    type Ev = { id: number; title: string; slug: string; types: { id: number; name: string; price: number }[] };
     // The blocks are for this event page's event (only when it sells tickets: its Tickets section is on the page).
     const here = Number(document.querySelector<HTMLElement>('[data-tix]')?.dataset.tix || 0);
     const { students, event: ev } = await api<{ students: St[]; event: Ev | null }>('tix-students', here ? { event: here } : {});
@@ -100,10 +99,11 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
       <form class="mitem" data-import-form style="display:block">
         <strong>Add students</strong>
         <label class="field" style="margin-top:10px">One student name per line<textarea name="text" rows="6" placeholder="Lucas Brown&#10;Emma Davis" required></textarea></label>
-        ${ev ? `<div class="mblocks">
-          <label class="mcheck"><input type="checkbox" name="blocks">Assign</label>
-          <span class="mstep" role="group" aria-label="Tickets per student"><button type="button" data-d="-1" aria-label="One fewer">−</button><input name="n" inputmode="numeric" value="5" aria-label="Tickets per student"><button type="button" data-d="1" aria-label="One more">+</button></span>
-          <span data-kind>${esc(kind(ev))}</span> to each student
+        ${ev?.types.length ? `<div class="mblocks">
+          <label class="mcheck"><input type="checkbox" name="blocks">Assign tickets to each student</label>
+          ${ev.types.map((t, i) => `<div class="mtype" data-type="${t.id}">
+            <span class="mstep" role="group" aria-label="${esc(t.name)} tickets per student"><button type="button" data-d="-1" aria-label="One fewer ${esc(t.name)}">−</button><input inputmode="numeric" value="${i === 0 ? 5 : 0}" aria-label="${esc(t.name)} tickets per student"><button type="button" data-d="1" aria-label="One more ${esc(t.name)}">+</button></span>
+            <span><strong>${esc(t.name)}</strong> ${t.price ? money(t.price) : 'Free'}</span></div>`).join('')}
         </div>
         <p class="mnote">Each student gets their own block of numbered tickets for ${esc(ev.title)}, ready to print.</p>` : ''}
         <div class="mrow" style="margin-top:10px;justify-content:flex-end"><button class="btn btn-ink btn-sm mbtn" type="submit" data-go>Add students</button></div>
@@ -125,29 +125,37 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
     // Enter in the list is a new line, never a submit (also if a browser or extension tries to send the form).
     ta.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.stopPropagation(); });
     const names = () => ta.value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).length;
-    const box = imp.querySelector<HTMLInputElement>('[name=blocks]'), n = imp.querySelector<HTMLInputElement>('[name=n]');
-    const num = () => Math.max(1, Math.min(500, Number((n?.value ?? '').replace(/\D/g, '')) || 1));
+    const box = imp.querySelector<HTMLInputElement>('[name=blocks]');
+    const rows = [...imp.querySelectorAll<HTMLElement>('.mtype')];
+    const num = (i: HTMLInputElement) => Math.max(0, Math.min(500, Number(i.value.replace(/\D/g, '')) || 0));
+    const mix = () => rows.map((r) => ({ id: Number(r.dataset.type), n: num(r.querySelector('input')!) })).filter((m) => m.n > 0);
+    const per = () => mix().reduce((k, m) => k + m.n, 0);
     const label = () => {
-      const k = names();
-      go.textContent = `Add ${k > 1 ? `${k} students` : k ? '1 student' : 'students'}${box?.checked && k ? ` and ${k === 1 ? 'a block' : `${k} blocks`}` : ''}`;
-      const kindEl = imp.querySelector('[data-kind]'); if (kindEl && ev) kindEl.textContent = kind(ev, num());
+      const k = names(), on = !!box?.checked && per() > 0;
+      go.textContent = `Add ${k > 1 ? `${k} students` : k ? '1 student' : 'students'}${on && k ? ` and ${k === 1 ? 'a block' : `${k} blocks`} of ${per()}` : ''}`;
     };
-    imp.querySelectorAll<HTMLButtonElement>('.mstep [data-d]').forEach((b) => b.addEventListener('click', () => {
-      n!.value = String(Math.max(1, Math.min(500, num() + Number(b.dataset.d)))); if (box) box.checked = true; label();
-    }));
-    n?.addEventListener('input', () => { if (box) box.checked = true; label(); });
-    n?.addEventListener('blur', () => { n.value = String(num()); label(); });
+    rows.forEach((r) => {
+      const inp = r.querySelector('input')!;
+      r.querySelectorAll<HTMLButtonElement>('[data-d]').forEach((b) => b.addEventListener('click', () => {
+        inp.value = String(Math.max(0, Math.min(500, num(inp) + Number(b.dataset.d)))); if (box) box.checked = true; label();
+      }));
+      inp.addEventListener('input', () => { if (box) box.checked = true; label(); });
+      inp.addEventListener('blur', () => { inp.value = String(num(inp)); label(); });
+    });
     ta.addEventListener('input', label); box?.addEventListener('change', label);
     label();
     imp.addEventListener('submit', (e) => {
       e.preventDefault();
-      const blocks = box?.checked && ev ? { event: ev.id, n: num() } : undefined;
+      if (box?.checked && !per()) { alert('Set how many tickets of a type each student gets, or untick Assign.'); return; }
+      const blocks = box?.checked && ev ? { event: ev.id, types: mix() } : undefined;
+      // "of 5" or "of 5 (3 Adult · 2 Child)"
+      const what = blocks ? `${per()}${blocks.types.length > 1 ? ` (${blocks.types.map((m) => `${m.n} ${ev!.types.find((t) => t.id === m.id)!.name}`).join(' · ')})` : ` ${ev!.types.find((t) => t.id === blocks.types[0].id)!.name}`}` : '';
       go.disabled = true;
       run(async () => {
         try {
           const r = await api<{ n: number; blocks: number[] }>('tix-student-import', { text: ta.value, blocks });
           studentsDone = {
-            text: `Added ${r.n} ${r.n === 1 ? 'student' : 'students'}${r.blocks.length ? ` and made ${r.blocks.length === 1 ? 'a block' : `${r.blocks.length} blocks`} of ${blocks!.n} for ${ev!.title}.` : '.'}`,
+            text: `Added ${r.n} ${r.n === 1 ? 'student' : 'students'}${r.blocks.length ? ` and made ${r.blocks.length === 1 ? 'a block' : `${r.blocks.length} blocks`} of ${what} for ${ev!.title}.` : '.'}`,
             print: r.blocks.length ? `/events/${ev!.slug}/tickets/print?block=${r.blocks.join(',')}` : '',
           };
           if (r.blocks.length) document.dispatchEvent(new Event('wb:tix-changed')); // the event page's Tickets section, if open
