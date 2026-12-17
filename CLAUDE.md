@@ -146,7 +146,7 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   name as first initial + last name, the seller code, a QR to `/s/<code>` and the printed link. No block info (the QR isn't
   per block). `/s/<code>` (`src/pages/s/[code].astro`, helpers in `src/lib/seller-link.ts`) saves the code in the `wb_seller`
   cookie for 14 days, then goes to the one event on sale online, a "Pick an event" list if several, or /events if none;
-  `/s/remove` forgets it. The buy box fills in the saved code with the student's name and a Change button.
+  `/s/remove` forgets it. The buy box fills in the saved code with a Change button and a green check line "This sale counts for <name>."; checkout shows the same line under the order box (Bobbie, Dec 17, 2026). Typing the 6th digit of a code looks it up (`/api/tickets` action `seller`, through `guardedStudentByCode`, so wrong codes count as guesses) and shows the name or "No student has that code." Covered end to end by `tests/seller-credit.test.mjs`.
 - **Ticket types** (Adult, Child, … up to 6; migration `0009_ticket_types.sql`, table `ticket_types`): edited in the event's
   Tickets section (left half of the settings box; right half is selling online). Mockups: canvas page "Tickets", row
   "Proposal — ticket types" (Bobbie approved). **Blocks are made by type** (mockup row "Proposal — ticket blocks made by type", Bobbie approved Dec 13, 2026):

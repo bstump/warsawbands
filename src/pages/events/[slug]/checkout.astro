@@ -5,7 +5,7 @@ import Layout from '../../../layouts/Layout.astro';
 import Header from '../../../components/Header.astro';
 import '../../../styles/tickets.css';
 import { icon } from '../../../lib/icons';
-import { getTicketEventBySlug, onlineStatus, guardedStudentByCode, createOrder, pickQty, money, shortName } from '../../../lib/tickets';
+import { getTicketEventBySlug, onlineStatus, guardedStudentByCode, createOrder, pickQty, money } from '../../../lib/tickets';
 import { fmtShort, fmtDow } from '../../../lib/format';
 import { overLimit, clientIp } from '../../../lib/ratelimit';
 
@@ -49,16 +49,17 @@ const day = `${fmtDow(e.date)}, ${fmtShort(e.date).replace(/, \d{4}$/, '')}`;
       {lines.length > 1 ? (
         <div class="tx-card tx-lines" style="padding-bottom:10px">
           <strong style="display:block">{e.title} tickets</strong>
-          <span style="display:block;font-size:13px;color:#5a4b3c;margin-bottom:8px">{day}{student ? ` · Counts for ${shortName(student.name)}` : ''}</span>
+          <span style="display:block;font-size:13px;color:#5a4b3c;margin-bottom:8px">{day}</span>
           {lines.map((l) => <div class="tx-line"><span><strong>{l.q} ×</strong> {l.t.name}</span><strong style="font-variant-numeric:tabular-nums">{money(l.sum)}</strong></div>)}
           <div class="tx-line-total"><span>Total</span><span class="tx-display" style="font-size:30px">{money(total)}</span></div>
         </div>
       ) : (
         <div class="tx-card" style="display:flex;justify-content:space-between;align-items:center;gap:12px">
-          <span><strong style="display:block">{count} × {lines[0]?.t.name ?? 'ticket'}</strong><span style="font-size:13px;color:#5a4b3c">{day}{student ? ` · Counts for ${shortName(student.name)}` : ''}</span></span>
+          <span><strong style="display:block">{count} × {lines[0]?.t.name ?? 'ticket'}</strong><span style="font-size:13px;color:#5a4b3c">{day}</span></span>
           <span class="tx-display" style="font-size:30px">{money(total)}</span>
         </div>
       )}
+      {student && <div class="tx-seller" data-seller-ok style="margin-top:0"><Fragment set:html={icon('check', 18, '#2e7d46', 3)} /><span>This sale counts for <strong>{student.name}</strong>.</span></div>}
       {lines.map((l) => <input type="hidden" name={`q${l.t.id}`} value={l.q}>)}
       <input type="hidden" name="seller" value={student?.code ?? ''}>
       {error && <p class="tx-err" role="alert">{error}</p>}

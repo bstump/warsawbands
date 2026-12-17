@@ -250,7 +250,8 @@
 .tx-seller-in input:has(+ .tx-change:not([hidden])) { padding-right: 92px; }
 .tx-change { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); margin-top: 3px; background: var(--cream); border: 2px solid var(--ink); border-radius: 999px; padding: 5px 12px; font: 800 13px var(--body); color: var(--ink); cursor: pointer; }
 [data-seller] .tx-seller { margin-top: 8px; }
-[data-seller] .tx-seller[hidden] { display: none; }
+[data-seller] .tx-seller[hidden], .tx-seller-bad[hidden] { display: none; }
+.tx-seller-bad { margin: 8px 0 0; background: #fde8e6; color: #7a1414; border-radius: 14px; padding: 10px 12px; font-size: 14px; font-weight: 600; }
 
 /* /s/<code> "Pick an event" (mockup "Sticker link with several events on sale") */
 .tx-pick-hero { max-width: 1280px; margin: 0 auto; padding: 22px var(--pad) 44px; }

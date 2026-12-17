@@ -17,7 +17,6 @@ const paper = status.priced.length ? status.paperOnly : [];
 const paperText = (t: TicketType) => `(${t.price ? money(t.price) : 'free'}${t.note ? ` · ${t.note}` : ''})`;
 const start = lines.map((_, i) => (i === 0 && status.open ? 1 : 0));
 const total = lines.reduce((n, t, i) => n + t.price * start[i], 0);
-const first = student?.name.split(/\s+/)[0];
 ---
 <form class="tx tx-buy" method="get" action={`/events/${e.slug}/checkout`} data-buy data-max={max}>
   <div class="tx-buy-top"><span class="tx-display">Tickets</span>{status.left !== null && !status.soldOut && <strong>{status.left} left</strong>}</div>
@@ -42,7 +41,8 @@ const first = student?.name.split(/\s+/)[0];
     <label class="tx-field">Buying from a student? Their seller code
       <span class="tx-seller-in"><input name="seller" inputmode="numeric" maxlength="7" autocomplete="off" placeholder="6 digits (optional)" value={student ? spacedCode(student.code) : ''}>{student && <button type="button" class="tx-change" data-change>Change</button>}</span>
     </label>
-    {student && <div class="tx-seller" data-seller-ok><Fragment set:html={icon('check', 18, '#2e7d46', 3)} /><span><strong>{student.name}</strong> · this sale counts for {student.name.split(/\s+/)[0]}.</span></div>}
+    <div class="tx-seller" data-seller-ok hidden={!student} aria-live="polite"><Fragment set:html={icon('check', 18, '#2e7d46', 3)} /><span>This sale counts for <strong data-seller-name>{student?.name ?? ''}</strong>.</span></div>
+    <p class="tx-seller-bad" data-seller-bad hidden aria-live="polite"></p>
   </div>
   <div class="tx-total"><span>Total</span><span class="tx-display" data-total>{money2(total)}</span></div>
   <div style="margin-top:14px">
@@ -76,11 +76,31 @@ const first = student?.name.split(/\s+/)[0];
       draw();
     })));
     draw();
-    // "Change" clears the prefilled seller code; typing a different code hides the student's name.
-    const seller = f.querySelector<HTMLInputElement>('input[name=seller]')!, ok = f.querySelector<HTMLElement>('[data-seller-ok]'), change = f.querySelector<HTMLButtonElement>('[data-change]');
-    const shown = seller.value;
-    seller.addEventListener('input', () => { if (ok) ok.hidden = seller.value !== shown; });
-    change?.addEventListener('click', () => { seller.value = ''; if (ok) ok.hidden = true; change.hidden = true; seller.focus(); });
+    // The seller code: "Change" clears a prefilled one. Typing the 6th digit looks the code up, so the buyer sees whose
+    // it is ("This sale counts for …") or that no student has it (Bobbie, Dec 17, 2026).
+    const seller = f.querySelector<HTMLInputElement>('input[name=seller]')!, ok = f.querySelector<HTMLElement>('[data-seller-ok]')!, change = f.querySelector<HTMLButtonElement>('[data-change]');
+    const who = ok.querySelector<HTMLElement>('[data-seller-name]')!, bad = f.querySelector<HTMLElement>('[data-seller-bad]')!;
+    const digits = () => seller.value.replace(/\D/g, '');
+    const known = new Map<string, string | null>(); // codes already looked up on this page
+    if (who.textContent) known.set(digits(), who.textContent);
+    const show = (name: string | null | undefined, msg = '') => {
+      ok.hidden = !name; if (name) who.textContent = name;
+      bad.hidden = !msg; bad.textContent = msg;
+    };
+    let asking = '';
+    const check = async () => {
+      const c = digits();
+      if (c.length !== 6) return show(null);
+      if (known.has(c)) { const n = known.get(c); return show(n, n ? '' : 'No student has that code. Check it, or leave it blank.'); }
+      asking = c; show(null);
+      const r = await fetch('/api/tickets', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'seller', code: c }) }).catch(() => null);
+      const d = r ? await r.json().catch(() => null) : null;
+      if (asking !== c || digits() !== c) return; // typed on meanwhile
+      if (r?.ok) { known.set(c, d?.name ?? null); show(d?.name, d?.name ? '' : 'No student has that code. Check it, or leave it blank.'); }
+      else show(null, d?.error || 'Couldn’t check the code right now. It still counts if it’s right.');
+    };
+    seller.addEventListener('input', check);
+    change?.addEventListener('click', () => { seller.value = ''; show(null); change.hidden = true; seller.focus(); });
     f.addEventListener('submit', () => {
       const s = seller; if (s && !s.value.trim()) s.disabled = true;
       lines.forEach((l) => { if (!val(l)) input(l).disabled = true; });

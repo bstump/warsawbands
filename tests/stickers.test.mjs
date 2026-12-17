@@ -95,16 +95,18 @@ test('buy box: the saved code is filled in, with the student and Change', async 
   const html = await text(await get(`/events/${b.event.slug}`, `wb_seller=${s.code}`));
   assert.ok(html.includes(`value="${s.code.slice(0, 3)} ${s.code.slice(3)}"`), 'prefilled');
   assert.match(html, /data-change[^>]*>Change</);
-  assert.ok(html.includes(`<strong>${s.name}</strong> · this sale counts for`));
+  assert.match(html, new RegExp(`This sale counts for <strong[^>]*>${s.name}</strong>\\.`), '“This sale counts for <name>.”');
+  assert.doesNotMatch(html, /data-seller-ok[^>]*hidden/, 'shown');
 
   const plain = await text(await get(`/events/${b.event.slug}`));
   assert.match(plain, /Buying from a student\? Their seller code/);
-  assert.doesNotMatch(plain, /data-seller-ok/);
+  assert.match(plain, /data-seller-ok[^>]*hidden/, 'no student: the line is there (for a typed code) but hidden');
+  assert.match(plain, /<strong[^>]*data-seller-name[^>]*><\/strong>/, 'with no name in it');
 
   // A ?seller= share link wins over the cookie and refreshes it.
   const other = a.students[1];
   const r = await get(`/events/${b.event.slug}?seller=${other.code}`, `wb_seller=${s.code}`);
-  assert.ok((await text(r)).includes(`<strong>${other.name}</strong>`));
+  assert.match(await text(r), new RegExp(`This sale counts for <strong[^>]*>${other.name}</strong>`));
   assert.match(sellerCookie(r) ?? '', new RegExp(`^wb_seller=${other.code};`));
 
   // A saved code that no longer works is cleared.
