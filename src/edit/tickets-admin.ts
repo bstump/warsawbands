@@ -2,6 +2,9 @@
 import { api, esc, reloadInPlace } from './api';
 
 const VIEW = 'wb_tix_view'; // the open tab and search, kept across a reload
+// Manage → Students can make blocks too; it sends wb:tix-changed so this section shows them (refreshed in place).
+let refreshNow: (() => void) | null = null;
+document.addEventListener('wb:tix-changed', () => refreshNow?.());
 const root = document.querySelector<HTMLElement>('[data-tix]');
 if (root) {
   init(root);
@@ -58,6 +61,7 @@ function init(root: HTMLElement) {
   // open tab and the search. The visitors' Buy box is refreshed with it. Only when the page's layout changes (the Buy box
   // appears or goes) is the whole page reloaded, back at the same spot.
   const reload = () => refresh(root).catch(() => reloadInPlace());
+  refreshNow = reload;
   const save = async (patch: Record<string, unknown>, again = false) => {
     try { await api('tix-settings', { event: eventId, ...patch }); toast('Saved'); if (again) reload(); return true; }
     catch (e) { toast((e as Error).message, true); return false; }

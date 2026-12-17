@@ -111,7 +111,11 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
 - Mockups: canvas page "Tickets" (Bobbie approved them; follow them exactly, the door scanner may differ).
 - Turned on per event in the editors' **Tickets** section on the event page (`src/components/TicketsAdmin.astro`,
   `src/edit/tickets-admin.ts`); settings save live. Data: migrations `0006`–`0011`, logic in `src/lib/tickets.ts`.
-- **Paper tickets:** editors make numbered blocks for students (Manage → Students holds the sellers and their 6-digit codes;
+- **Paper tickets:** editors make numbered blocks for students (Manage → Students holds the sellers and their 6-digit codes. Bobbie (Dec 17, 2026): one way to add students,
+  the list at the top ("One student name per line"; Enter is a new line, never a submit; no single add, no Import list button),
+  with "Assign [− 5 +] tickets to each student for <event>" (upcoming events with tickets on; the event page's own event
+  when opened there; blocks of the event's first type), which makes a block for each new student (`tix-student-import`
+  with `blocks`; checked before anyone is added);
   Bobbie had the code cards page removed Dec 17, 2026; envelope stickers carry the codes). Blocks always take the next free
   numbers (no "Numbers start at" field, Bobbie Dec 17, 2026). Print sheets `/events/<slug>/tickets/print?block=`, laid out for Avery 5371 perforated business cards (10 per Letter sheet, 3.5″ × 2″, nothing drawn on the perforations), each ticket
   with its own 8-character code + QR and the time it was issued. The sheet's 0.75″ side margins are perforated per card, so each ticket

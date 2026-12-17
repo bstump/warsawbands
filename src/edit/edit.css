@@ -138,3 +138,15 @@ a.e-icon { text-decoration: none; }
 .mbtn { text-transform: none; letter-spacing: 0; font-size: 14px; }
 .mbody .mitem[hidden] { display: none !important; }
 .mtabs button { padding-left: 11px; padding-right: 11px; }
+
+/* Manage → Students: "Assign [− 5 +] tickets to each student for [event]" under the list of names. */
+.mblocks { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 12px; font-size: 15px; font-weight: 600; }
+.mblocks select { font: 600 15px var(--body, Archivo, sans-serif); padding: 8px 10px; border: 2px solid #111; border-radius: 10px; background: #fff; max-width: 100%; }
+.mcheck { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; cursor: pointer; }
+.mcheck input { width: 20px; height: 20px; accent-color: #e2571a; margin: 0; }
+.mstep { display: inline-flex; align-items: center; border: 2px solid #111; border-radius: 999px; overflow: hidden; background: #fff; }
+.mstep button { width: 36px; height: 36px; border: 0; background: none; font: 800 20px Archivo, sans-serif; cursor: pointer; color: #111; }
+.mstep button:last-child { background: #e2571a; }
+.mstep input { width: 44px; height: 36px; border: 0; border-left: 2px solid #111; border-right: 2px solid #111; text-align: center; font: 400 20px Anton, Impact, sans-serif; padding: 0; background: #fff; }
+.mdone { background: #fbefc4; margin-bottom: 12px; }
+.mdone a { color: #b8460f; font-weight: 800; }

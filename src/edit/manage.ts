@@ -54,6 +54,10 @@ export function openManage(isAdmin: boolean, setCount: (n: number) => void, star
 }
 
 type Ctx = { setCount: (n: number) => void; reload: () => void };
+/** What Students just did, shown at the top of the tab after it redraws ("Added 4 students and made 4 blocks…"). */
+let studentsDone: { text: string; print: string } | null = null;
+/** "Adult tickets" (an event with several types makes blocks of its first type) or "tickets". */
+const kind = (e: { type_name: string | null; types: number }, n = 5) => `${e.types > 1 && e.type_name ? `${e.type_name} ` : ''}${n === 1 ? 'ticket' : 'tickets'}`;
 
 const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
   async drafts(el, ctx) {
@@ -81,25 +85,34 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
 
   async students(el, ctx) {
     type St = { id: number; name: string; code: string; sold: number };
-    const { students } = await api<{ students: St[] }>('tix-students');
+    type Ev = { id: number; title: string; date: string; slug: string; type_name: string | null; types: number };
+    const { students, events } = await api<{ students: St[]; events: Ev[] }>('tix-students');
     const spaced = (c: string) => `${c.slice(0, 3)} ${c.slice(3)}`;
+    const day = (d: string) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    // On an event page, blocks are for that event; elsewhere the soonest one.
+    const here = Number(document.querySelector<HTMLElement>('[data-tix]')?.dataset.tix || 0);
+    const pick = events.find((e) => e.id === here) ?? events[0];
+    const done = studentsDone; studentsDone = null;
+    // One way to add students: the list (one name per line), at the top. Enter starts a new line; the button adds them.
     el.innerHTML = `
-      <form class="mitem" data-add style="display:block">
-        <strong>Add a student</strong>
-        <div class="mrow" style="margin-top:10px">
-          <label class="field" style="flex:1 1 190px">Name<input name="name" required maxlength="80" autocomplete="off"></label>
-          <button class="btn btn-ink btn-sm mbtn" type="submit">Add</button>
+      ${done ? `<div class="mitem mdone" role="status" style="display:block"><strong>${esc(done.text)}</strong>${done.print ? ` <a href="${esc(done.print)}" target="_blank">Print the tickets</a>` : ''}</div>` : ''}
+      <form class="mitem" data-import-form style="display:block">
+        <strong>Add students</strong>
+        <label class="field" style="margin-top:10px">One student name per line<textarea name="text" rows="6" placeholder="Lucas Brown&#10;Emma Davis" required></textarea></label>
+        ${events.length ? `<div class="mblocks">
+          <label class="mcheck"><input type="checkbox" name="blocks">Assign</label>
+          <span class="mstep" role="group" aria-label="Tickets per student"><button type="button" data-d="-1" aria-label="One fewer">−</button><input name="n" inputmode="numeric" value="5" aria-label="Tickets per student"><button type="button" data-d="1" aria-label="One more">+</button></span>
+          <span data-kind>${esc(kind(pick))}</span> to each student for
+          ${events.length > 1 ? `<select name="event" aria-label="Event">${events.map((e) => `<option value="${e.id}"${e.id === pick.id ? ' selected' : ''}>${esc(e.title)} · ${day(e.date)}</option>`).join('')}</select>`
+            : `<strong style="display:inline">${esc(pick.title)} · ${day(pick.date)}</strong><input type="hidden" name="event" value="${pick.id}">`}
         </div>
+        <p class="mnote">Each student gets their own block of numbered tickets, ready to print.</p>` : ''}
+        <div class="mrow" style="margin-top:10px;justify-content:flex-end"><button class="btn btn-ink btn-sm mbtn" type="submit" data-go>Add students</button></div>
         <p class="mnote">Each student gets a 6-digit seller code. Buyers enter it when they buy online (or use the student’s link), so the sale counts for the student. No email or password needed.</p>
       </form>
       <div class="mrow" style="justify-content:space-between;align-items:center;margin-top:18px">
         <strong>${students.length} ${students.length === 1 ? 'student' : 'students'}</strong>
-        <span class="mrow"><button type="button" class="btn btn-sm mbtn mbtn-white" data-import>Import list</button></span>
       </div>
-      <form class="mitem" data-import-form hidden style="display:block;margin-top:12px">
-        <label class="field">One student name per line<textarea name="text" rows="6" placeholder="Lucas Brown&#10;Emma Davis"></textarea></label>
-        <div class="mrow" style="margin-top:10px;justify-content:flex-end"><button type="button" class="e-pill" data-import-cancel>Cancel</button><button class="btn btn-ink btn-sm mbtn" type="submit">Add these students</button></div>
-      </form>
       <ul class="mlist mstudents">${students.map((s) => `
         <li class="mitem" data-id="${s.id}" data-name="${esc(s.name)}">
           <span class="grow"><strong>${esc(s.name)}</strong><small>${s.sold} ${s.sold === 1 ? 'ticket' : 'tickets'} sold this year</small></span>
@@ -108,14 +121,42 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
         </li>`).join('')}</ul>
       <p class="mnote" style="margin-top:12px">⋯ has New code (if a code gets shared around), Rename and Remove. Students with sales are kept for the records.</p>`;
     const run = async (f: () => Promise<unknown>) => { try { await f(); ctx.reload(); } catch (x) { alert((x as Error).message); } };
-    el.querySelector<HTMLFormElement>('[data-add]')!.addEventListener('submit', (e) => {
-      e.preventDefault(); const fd = new FormData(e.target as HTMLFormElement);
-      run(() => api('tix-student-add', { name: fd.get('name') }));
-    });
     const imp = el.querySelector<HTMLFormElement>('[data-import-form]')!;
-    el.querySelector('[data-import]')!.addEventListener('click', () => { imp.hidden = false; imp.querySelector('textarea')!.focus(); });
-    el.querySelector('[data-import-cancel]')!.addEventListener('click', () => { imp.hidden = true; });
-    imp.addEventListener('submit', (e) => { e.preventDefault(); run(() => api('tix-student-import', { text: new FormData(imp).get('text') })); });
+    const ta = imp.querySelector('textarea')!, go = imp.querySelector<HTMLButtonElement>('[data-go]')!;
+    // Enter in the list is a new line, never a submit (also if a browser or extension tries to send the form).
+    ta.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.stopPropagation(); });
+    const names = () => ta.value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).length;
+    const box = imp.querySelector<HTMLInputElement>('[name=blocks]'), n = imp.querySelector<HTMLInputElement>('[name=n]'), evSel = imp.querySelector<HTMLSelectElement | HTMLInputElement>('[name=event]');
+    const num = () => Math.max(1, Math.min(500, Number((n?.value ?? '').replace(/\D/g, '')) || 1));
+    const label = () => {
+      const k = names();
+      go.textContent = `Add ${k > 1 ? `${k} students` : k ? '1 student' : 'students'}${box?.checked && k ? ` and ${k === 1 ? 'a block' : `${k} blocks`}` : ''}`;
+      const ev = events.find((e) => e.id === Number(evSel?.value));
+      const kindEl = imp.querySelector('[data-kind]'); if (kindEl && ev) kindEl.textContent = kind(ev, num());
+    };
+    imp.querySelectorAll<HTMLButtonElement>('.mstep [data-d]').forEach((b) => b.addEventListener('click', () => {
+      n!.value = String(Math.max(1, Math.min(500, num() + Number(b.dataset.d)))); if (box) box.checked = true; label();
+    }));
+    n?.addEventListener('input', () => { if (box) box.checked = true; label(); });
+    n?.addEventListener('blur', () => { n.value = String(num()); label(); });
+    [ta, box, evSel].forEach((x) => x?.addEventListener(x === ta ? 'input' : 'change', label));
+    label();
+    imp.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const ev = events.find((x) => x.id === Number(evSel?.value));
+      const blocks = box?.checked && ev ? { event: ev.id, n: num() } : undefined;
+      go.disabled = true;
+      run(async () => {
+        try {
+          const r = await api<{ n: number; blocks: number[] }>('tix-student-import', { text: ta.value, blocks });
+          studentsDone = {
+            text: `Added ${r.n} ${r.n === 1 ? 'student' : 'students'}${r.blocks.length ? ` and made ${r.blocks.length === 1 ? 'a block' : `${r.blocks.length} blocks`} of ${blocks!.n} for ${ev!.title}.` : '.'}`,
+            print: r.blocks.length ? `/events/${ev!.slug}/tickets/print?block=${r.blocks.join(',')}` : '',
+          };
+          if (r.blocks.length) document.dispatchEvent(new Event('wb:tix-changed')); // the event page's Tickets section, if open
+        } finally { go.disabled = false; }
+      });
+    });
 
     let menu: HTMLElement | null = null;
     const closeMenu = () => { menu?.remove(); menu = null; };

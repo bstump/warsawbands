@@ -154,12 +154,19 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         if (!(await sendTicketEmail(o.token, url.origin))) return fail('The email couldn’t be sent. Check that email sending is set up.');
         return json({ ok: true });
       }
-      case 'tix-students': return json({ students: await T.listStudents() });
-      case 'tix-student-add': return json({ ok: true, ...(await T.addStudent(String(b.name ?? ''))) });
+      case 'tix-students': return json({ students: await T.listStudents(), events: await T.upcomingTicketEvents() });
       case 'tix-student-import': {
-        const lines = String(b.text ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 300);
-        for (const l of lines) await T.addStudent(l.split('\t')[0]);
-        return json({ ok: true, n: lines.length });
+        // One name per line; with `blocks: { event, n }` each new student also gets a block of n tickets for that event.
+        const lines = String(b.text ?? '').split(/\r?\n/).map((l) => l.split('\t')[0].trim()).filter(Boolean).slice(0, 300);
+        if (!lines.length) return fail('Type at least one name, one per line.');
+        const want = b.blocks ? { event: Number(b.blocks.event), n: Number(b.blocks.n) } : null;
+        if (want) { // checked before adding anyone, so a bad number adds nobody
+          try { await T.checkBlocks(want.event, lines.length, want.n); } catch (x) { return fail((x as Error).message); }
+        }
+        const ids: number[] = [];
+        for (const l of lines) ids.push((await T.addStudent(l)).id);
+        const blocks = want ? await T.makeBlocks(want.event, ids, want.n) : [];
+        return json({ ok: true, n: lines.length, blocks });
       }
       case 'tix-student-update': await T.updateStudent(Number(b.id), String(b.name ?? '')); return json({ ok: true });
       case 'tix-student-code': return json({ ok: true, code: await T.newCodeFor(Number(b.id)) });
