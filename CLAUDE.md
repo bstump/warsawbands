@@ -113,7 +113,7 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   `src/edit/tickets-admin.ts`); settings save live. Data: migrations `0006`–`0011`, logic in `src/lib/tickets.ts`.
 - **Paper tickets:** editors make numbered blocks for students (Manage → Students holds the sellers and their 6-digit codes. Bobbie (Dec 17, 2026): one way to add students,
   the list at the top ("One student name per line"; Enter is a new line, never a submit; no single add, no Import list button),
-  with "Assign tickets to each student": a +/− box for each of the event's ticket types (first type 5, others 0; nothing
+  with "Assign tickets to each student": a +/− box for each of the event's ticket types (all start at 0; the button is disabled while Assign is ticked and all are 0; nothing
   hard-coded), which makes a block of that mix for each new student for the event page's event (`tix-student-import` with
   `blocks: { event, types: [{ id, n }] }`, checked before anyone is added). The Students tab is only in
   Manage on an event page (the Assign line only when that event sells tickets);

@@ -101,8 +101,8 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
         <label class="field" style="margin-top:10px">One student name per line<textarea name="text" rows="6" placeholder="Lucas Brown&#10;Emma Davis" required></textarea></label>
         ${ev?.types.length ? `<div class="mblocks">
           <label class="mcheck"><input type="checkbox" name="blocks">Assign tickets to each student</label>
-          ${ev.types.map((t, i) => `<div class="mtype" data-type="${t.id}">
-            <span class="mstep" role="group" aria-label="${esc(t.name)} tickets per student"><button type="button" data-d="-1" aria-label="One fewer ${esc(t.name)}">−</button><input inputmode="numeric" value="${i === 0 ? 5 : 0}" aria-label="${esc(t.name)} tickets per student"><button type="button" data-d="1" aria-label="One more ${esc(t.name)}">+</button></span>
+          ${ev.types.map((t) => `<div class="mtype" data-type="${t.id}">
+            <span class="mstep" role="group" aria-label="${esc(t.name)} tickets per student"><button type="button" data-d="-1" aria-label="One fewer ${esc(t.name)}">−</button><input inputmode="numeric" value="0" aria-label="${esc(t.name)} tickets per student"><button type="button" data-d="1" aria-label="One more ${esc(t.name)}">+</button></span>
             <span><strong>${esc(t.name)}</strong> ${t.price ? money(t.price) : 'Free'}</span></div>`).join('')}
         </div>
         <p class="mnote">Each student gets their own block of numbered tickets for ${esc(ev.title)}, ready to print.</p>` : ''}
@@ -131,8 +131,9 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
     const mix = () => rows.map((r) => ({ id: Number(r.dataset.type), n: num(r.querySelector('input')!) })).filter((m) => m.n > 0);
     const per = () => mix().reduce((k, m) => k + m.n, 0);
     const label = () => {
-      const k = names(), on = !!box?.checked && per() > 0;
-      go.textContent = `Add ${k > 1 ? `${k} students` : k ? '1 student' : 'students'}${on && k ? ` and ${k === 1 ? 'a block' : `${k} blocks`} of ${per()}` : ''}`;
+      const k = names(), on = !!box?.checked, p = per();
+      go.textContent = `Add ${k > 1 ? `${k} students` : k ? '1 student' : 'students'}${on && k ? ` and ${k === 1 ? 'a block' : `${k} blocks`}${p ? ` of ${p}` : ''}` : ''}`;
+      go.disabled = on && !p; // Assign ticked but every type still at 0
     };
     rows.forEach((r) => {
       const inp = r.querySelector('input')!;
@@ -146,7 +147,7 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
     label();
     imp.addEventListener('submit', (e) => {
       e.preventDefault();
-      if (box?.checked && !per()) { alert('Set how many tickets of a type each student gets, or untick Assign.'); return; }
+      if (box?.checked && !per()) return; // the button is disabled then
       const blocks = box?.checked && ev ? { event: ev.id, types: mix() } : undefined;
       // "of 5" or "of 5 (3 Adult · 2 Child)"
       const what = blocks ? `${per()}${blocks.types.length > 1 ? ` (${blocks.types.map((m) => `${m.n} ${ev!.types.find((t) => t.id === m.id)!.name}`).join(' · ')})` : ` ${ev!.types.find((t) => t.id === blocks.types[0].id)!.name}`}` : '';
@@ -159,7 +160,7 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
             print: r.blocks.length ? `/events/${ev!.slug}/tickets/print?block=${r.blocks.join(',')}` : '',
           };
           if (r.blocks.length) document.dispatchEvent(new Event('wb:tix-changed')); // the event page's Tickets section, if open
-        } finally { go.disabled = false; }
+        } finally { label(); }
       });
     });
 

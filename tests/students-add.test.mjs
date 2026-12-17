@@ -84,13 +84,20 @@ test('in the browser: the list is at the top, Enter makes a new line, and a coun
 
   const types = form.locator('.mtype');
   assert.deepEqual((await types.allInnerTexts()).map((t) => t.replace(/\s+/g, ' ').replace(/^− \+ /, '')), ['Adult $12', 'Child $6'], 'a line for each ticket type');
-  assert.deepEqual(await types.locator('input').evaluateAll((els) => els.map((e) => e.value)), ['5', '0'], 'the first type starts at 5');
+  assert.deepEqual(await types.locator('input').evaluateAll((els) => els.map((e) => e.value)), ['0', '0'], 'every type starts at 0');
   assert.equal(await form.locator('[name=blocks]').isChecked(), false);
+  assert.equal(await form.locator('[data-go]').isDisabled(), false, 'adding students alone is fine');
+  await form.locator('[name=blocks]').check();
+  assert.equal(await form.locator('[data-go]').isDisabled(), true, 'Assign ticked with every type at 0: the button is disabled');
+  assert.equal(await form.locator('[data-go]').innerText(), 'Add 2 students and 2 blocks');
+  await form.locator('[name=blocks]').uncheck();
+  assert.equal(await form.locator('[data-go]').isDisabled(), false);
   assert.equal(await form.locator('[name=event], select').count(), 0, 'no event to pick: it’s this page’s event');
   await types.nth(1).locator('[data-d="1"]').click();
   await types.nth(1).locator('[data-d="1"]').click();
+  for (let i = 0; i < 3; i++) await types.nth(0).locator('[data-d="1"]').click();
   await types.nth(0).locator('[data-d="-1"]').click();
-  await types.nth(0).locator('[data-d="-1"]').click();
+  await types.nth(0).locator('[data-d="1"]').click();
   assert.equal(await form.locator('[name=blocks]').isChecked(), true, 'using a +/− box ticks Assign');
   assert.equal(await form.locator('[data-go]').innerText(), 'Add 2 students and 2 blocks of 5');
 
