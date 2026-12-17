@@ -133,8 +133,8 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   Bobbie had the student sign-in page (`/sell`) removed (Dec 12, 2026): students don't sign in; their code is only for crediting sales.
 - **Online:** Buy box → our checkout (`/events/<slug>/checkout`) saves a pending order → pay on **GiveButter** as a one-time
   donation (Bobbie's choice): the campaign’s donation link (one campaign can serve every event) gets `?amount=` and the order token as `utm_content` (`payUrl`).
-  GiveButter's webhook (`/api/givebutter`, secret `GIVEBUTTER_WEBHOOK_SECRET`) finds the order by that token (email as a fallback;
-  a smaller gift gets as many tickets as it covers), issues tickets and emails the link to `/tickets/<token>`. Refunds are done in GiveButter; its refund webhook voids the tickets (a partial refund voids only what it no longer
+  GiveButter's webhook (`/api/givebutter`, secret `GIVEBUTTER_WEBHOOK_SECRET`) finds the event by the campaign's short code (`campaign_code`, e.g. `UH6JD1`; it matches an event whose `gb_code`, the last part of the campaign link, is the code or ends in `-<code>`, any case), then the order by that token (email as a fallback;
+  a smaller gift gets as many tickets as it covers), issues tickets and emails the link to `/tickets/<token>`. Each delivery logs what it did (`wrangler tail` shows e.g. "givebutter webhook: not a ticket campaign"). GiveButter's thank-you / redirect URL is `<site>/tickets/latest` (goes to the buyer's order via the `wb_order` cookie). Refunds are done in GiveButter; its refund webhook voids the tickets (a partial refund voids only what it no longer
   covers, unused tickets first; each refund counts once, migration `0007_ticket_refunds.sql`).
   A student's share link `/events/<slug>?seller=<code>` credits the sale to them.
 - **Envelope stickers** (mockups: canvas page "Tickets", rows "Proposal — envelope stickers"; Bobbie approved): "Print envelope

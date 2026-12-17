@@ -18,7 +18,8 @@ import { fulfillOrder, refundOrder, linkGbIds, studentByCode, nowSql, listTypes,
 import { sendTicketEmail } from '../../lib/ticket-mail';
 
 const DB = () => env.DB;
-const ok = (note = 'ok') => new Response(note, { status: 200 });
+/** A 200 answer, with what was done (also logged, without personal details, so `wrangler tail` shows why). */
+const ok = (note = 'ok') => { console.log(`givebutter webhook: ${note}`); return new Response(note, { status: 200 }); };
 
 function sameSecret(a: string, b: string) {
   if (!a || !b || a.length !== b.length) return false;
@@ -80,10 +81,13 @@ export const POST: APIRoute = async ({ request, url }) => {
   const tid = String(tx.id);
   if (!tid || tid === 'undefined') return new Response('Bad request', { status: 400 });
   if (await DB().prepare('SELECT 1 FROM ticket_orders WHERE gb_tid = ?').bind(tid).first()) return ok('already done');
-  // One campaign can serve many events: look at every event that uses it.
-  const code = String(tx.campaign_code ?? '').toLowerCase();
-  const { results: evs } = code
-    ? await DB().prepare('SELECT id FROM events WHERE lower(gb_code) = ?').bind(code).all<{ id: number }>()
+  // One campaign can serve many events: look at every event that uses it. GiveButter sends the campaign's short code
+  // ("UH6JD1"); the event keeps the last part of the campaign link, which is the code itself or a name ending in
+  // "-<code>" ("fish-fry-2026-test-uh6jd1"). Either matches, any case.
+  const code = String(tx.campaign_code ?? '').trim().toLowerCase();
+  console.log(`givebutter webhook: transaction for campaign ${code || '(none)'}, order token ${/^[0-9a-f]{32}$/.test(utm(tx, 'content').toLowerCase()) ? 'given' : 'missing'}`);
+  const { results: evs } = /^[a-z0-9-]+$/.test(code)
+    ? await DB().prepare(`SELECT id FROM events WHERE lower(gb_code) = ?1 OR substr(lower(gb_code), -length(?1) - 1) = '-' || ?1`).bind(code).all<{ id: number }>()
     : { results: [] as { id: number }[] };
   if (!evs.length) return ok('not a ticket campaign');
   const evIds = evs.map((e) => e.id);
