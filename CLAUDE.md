@@ -137,6 +137,9 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   a smaller gift gets as many tickets as it covers), issues tickets and emails the link to `/tickets/<token>`. Each delivery logs what it did (`wrangler tail` shows e.g. "givebutter webhook: not a ticket campaign"). GiveButter's thank-you / redirect URL is `<site>/tickets/latest` (goes to the buyer's order via the `wb_order` cookie). Refunds are done in GiveButter; its refund webhook voids the tickets (a partial refund voids only what it no longer
   covers, unused tickets first; each refund counts once, migration `0007_ticket_refunds.sql`).
   A student's share link `/events/<slug>?seller=<code>` credits the sale to them.
+  **Waiting for payment** (Bobbie, Dec 17, 2026): pending online orders are listed for editors at the top of the Online orders tab
+  (buyer, email/phone, what they ordered, seller, when they started, amount, "Check GiveButter"), the tab says "· N waiting" and the
+  overview has a one-line note, so editors can contact a buyer whose payment never came through (`listPendingOrders`).
 - **Envelope stickers** (mockups: canvas page "Tickets", rows "Proposal — envelope stickers"; Bobbie approved): "Print envelope
   stickers" next to "Make ticket blocks" opens `/events/<slug>/tickets/stickers`: one 2″ × 4″ label per student with blocks for
   that event (10 a Letter sheet, Avery 5163/8163 layout), printed once per event: the event and date, "Buy tickets from", the

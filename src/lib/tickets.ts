@@ -656,6 +656,17 @@ async function mixBy(eventId: number, col: 'block_id' | 'order_id') {
   for (const g of new Set(results.map((r) => r.g))) out.set(g, mix(results.filter((r) => r.g === g).map((r) => r.name), true));
   return out;
 }
+/** Online orders still waiting for GiveButter to confirm the payment (Bobbie, Dec 17, 2026: editors see them, so they
+ *  can contact the buyer if a payment never comes through). Newest first; `ordered` is "1 × Adult · 2 × Child". */
+export async function listPendingOrders(eventId: number) {
+  const [{ results }, types] = await Promise.all([
+    DB().prepare(`SELECT o.*, s.name AS seller FROM ticket_orders o LEFT JOIN students s ON s.id = o.seller_id
+      WHERE o.event_id = ? AND o.status = 'pending' ORDER BY o.created_at DESC, o.id DESC`).bind(eventId).all<Order & { seller: string | null }>(),
+    listTypes(eventId, true),
+  ]);
+  const name = new Map(types.map((t) => [t.id, t.name]));
+  return results.map((o) => ({ ...o, ordered: parseItems(o).map((i) => `${i.q} × ${name.get(i.t) ?? 'ticket'}`).join(' · ') || `${o.qty} × ticket` }));
+}
 export async function listOrders(eventId: number, limit?: number) {
   const { results } = await DB().prepare(`SELECT o.*, s.name AS seller, (SELECT GROUP_CONCAT(no) FROM tickets t WHERE t.order_id = o.id) AS nos
     FROM ticket_orders o LEFT JOIN students s ON s.id = o.seller_id WHERE o.event_id = ? AND o.status != 'pending' ORDER BY o.paid_at DESC, o.id DESC ${limit ? `LIMIT ${Number(limit)}` : ''}`)

@@ -106,6 +106,8 @@
 .tx-help { font-size: 14px; color: #4a3d30; margin: 18px 0 0; }
 .tx-h3 { margin: 40px 0 14px; display: flex; align-items: center; gap: 12px; }
 .tx-h3 .tx-display { font-size: 34px; }
+.tx-waiting-note { margin: -4px 0 14px; font-size: 15px; line-height: 1.6; }
+.tx-waiting-note .tx-pill { margin-right: 8px; vertical-align: 1px; }
 .tx-empty { background: #fff; border: 2px dashed var(--ink); border-radius: 18px; padding: 22px; font-size: 15px; }
 .tx-menu { position: absolute; z-index: 30; background: #fff; border: 2px solid var(--ink); border-radius: 14px; box-shadow: 4px 5px 0 var(--ink); padding: 6px; display: flex; flex-direction: column; min-width: 220px; }
 .tx-menu button { text-align: left; padding: 10px 12px; border: 0; background: none; border-radius: 10px; font: 700 14px var(--body); cursor: pointer; }

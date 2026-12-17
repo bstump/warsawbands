@@ -2,12 +2,12 @@
 /* Editors only: the event's Tickets section (mockup "Event page · signed in · new Tickets section"). */
 import '../styles/tickets.css';
 import { icon } from '../lib/icons';
-import { ticketSummary, onlineNote, soldOnline, listBlocks, listOrders, listAllTickets, listStudents, listTypes, typesWithSales, money, no4, ranges, stamp, showCode, shortName, MAX_TYPES, type TicketEvent } from '../lib/tickets';
+import { ticketSummary, onlineNote, soldOnline, listBlocks, listOrders, listAllTickets, listStudents, listTypes, typesWithSales, listPendingOrders, money, no4, ranges, stamp, showCode, shortName, MAX_TYPES, type TicketEvent } from '../lib/tickets';
 
 interface Props { event: TicketEvent }
 const { event: e } = Astro.props;
-const [sum, blocks, orders, all, students, note, types, withSales] = await Promise.all([
-  ticketSummary(e.id), listBlocks(e.id), listOrders(e.id), listAllTickets(e.id), listStudents(), onlineNote(e), listTypes(e.id), typesWithSales(e.id),
+const [sum, blocks, orders, all, students, note, types, withSales, pending] = await Promise.all([
+  ticketSummary(e.id), listBlocks(e.id), listOrders(e.id), listAllTickets(e.id), listStudents(), onlineNote(e), listTypes(e.id), typesWithSales(e.id), listPendingOrders(e.id),
 ]);
 const on = !!e.tix_on;
 const several = types.length > 1;
@@ -93,7 +93,7 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
 
   <div class="tx-tabs" role="tablist">
     <button type="button" role="tab" aria-selected="true" data-tab="blocks">Ticket blocks · {blocks.length}</button>
-    <button type="button" role="tab" aria-selected="false" data-tab="orders">Online orders · {orders.length}</button>
+    <button type="button" role="tab" aria-selected="false" data-tab="orders">Online orders · {orders.length}{pending.length > 0 && ` · ${pending.length} waiting`}</button>
     <button type="button" role="tab" aria-selected="false" data-tab="all">All tickets · {sum.issued}</button>
     <span class="search"><input type="search" placeholder="Search name, code or ticket # …" aria-label="Search tickets" data-search></span>
   </div>
@@ -127,6 +127,7 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
     ) : <div class="tx-empty">No ticket blocks yet. Use <strong>Make ticket blocks</strong> to print numbered tickets for students to sell.</div>}
     <p class="tx-help"><strong>Sales</strong> opens the block’s ticket list to type in who bought each one.{several && ' Each ticket’s type is printed on it, so Sold counts each type against what the block was printed with.'} <strong>⋯</strong> has Reassign, Take back unsold tickets and Void.</p>
     <h3 class="tx-h3"><span class="tx-display">Latest online orders</span><span style="font-size:14px;font-weight:600">(Online orders tab)</span></h3>
+    {pending.length > 0 && <p class="tx-waiting-note" data-waiting-note><span class="tx-pill orange">Waiting</span> {pending.length === 1 ? '1 order is' : `${pending.length} orders are`} waiting for GiveButter to confirm the payment. See <strong>Online orders</strong>.</p>}
     {latest.length ? <div class="tx-scroll"><table class="tx-table">
       <thead><tr><th>Buyer</th><th>Tickets</th><th>Credit to</th><th>When</th><th>Paid</th><th></th></tr></thead>
       <tbody>{latest.map((o) => (
@@ -138,10 +139,27 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
           <td style="font-weight:800">{o.status === 'refunded' ? <span class="tx-pill cream">Refunded</span> : <>{money(o.amount)} <span class="tx-pill green">Card</span>{o.refunded > 0 && <small>{money(o.refunded)} refunded</small>}</>}</td>
           <td class="acts">{o.status === 'refunded' ? null : <><button type="button" class="tx-btn white xs" data-resend={o.id}>Resend</button> <a class="tx-btn white xs" href={gbTxUrl(o.gb_tid)} target="_blank" rel="noopener">Refund</a></>}</td>
         </tr>))}</tbody>
-    </table></div> : <div class="tx-empty">No online orders yet.{!e.gb_url && ' Add the GiveButter campaign link above to start selling online.'}</div>}
+    </table></div> : <div class="tx-empty">{pending.length ? 'No paid online orders yet.' : 'No online orders yet.'}{!e.gb_url && ' Add the GiveButter campaign link above to start selling online.'}</div>}
   </div>
 
   <div data-panel="orders" hidden style="margin-top:18px">
+    {pending.length > 0 && <div class="tx-waiting" data-waiting>
+      <h3 class="tx-h3" style="margin-top:0"><span class="tx-display">Waiting for payment</span><span style="font-size:14px;font-weight:600">{pending.length}</span></h3>
+      <p class="tx-help" style="margin:0 0 12px">These buyers started checkout, but GiveButter hasn’t confirmed a payment yet. That usually takes a minute or two. If one stays here, check GiveButter, or contact the buyer: they may not have finished paying.</p>
+      <div class="tx-scroll"><table class="tx-table">
+        <thead><tr><th>Buyer</th><th>Tickets</th><th>Credit to</th><th>Started</th><th>Amount</th><th></th></tr></thead>
+        <tbody>{pending.map((o) => (
+          <tr data-pending={o.id} data-q={`${o.name} ${o.email} ${o.phone} ${o.seller ?? ''} ${o.ordered}`.toLowerCase()}>
+            <td><strong style="display:block">{o.name}</strong><small>{o.email}{o.phone && ` · ${o.phone}`}</small></td>
+            <td style="font-weight:700">{o.ordered}</td>
+            <td>{o.seller ?? '—'}</td>
+            <td style="font-size:14px">{stamp(o.created_at, false)}</td>
+            <td style="font-weight:800">{money(o.amount)} <span class="tx-pill orange">Waiting</span></td>
+            <td class="acts"><a class="tx-btn white xs" href={gbTxUrl(null)} target="_blank" rel="noopener">Check GiveButter</a></td>
+          </tr>))}</tbody>
+      </table></div>
+      <h3 class="tx-h3"><span class="tx-display">Paid</span><span style="font-size:14px;font-weight:600">{orders.length}</span></h3>
+    </div>}
     {allOrders.length ? <div class="tx-scroll"><table class="tx-table">
       <thead><tr><th>Buyer</th><th>Tickets</th><th>Credit to</th><th>When</th><th>Paid</th><th></th></tr></thead>
       <tbody>{allOrders.map((o) => (
@@ -153,7 +171,7 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
           <td style="font-weight:800">{o.status === 'refunded' ? <span class="tx-pill cream">Refunded</span> : <>{money(o.amount)} <span class="tx-pill green">Card</span>{o.refunded > 0 && <small>{money(o.refunded)} refunded</small>}</>}</td>
           <td class="acts">{o.status === 'refunded' ? null : <><button type="button" class="tx-btn white xs" data-resend={o.id}>Resend</button> <a class="tx-btn white xs" href={gbTxUrl(o.gb_tid)} target="_blank" rel="noopener">Refund</a></>}</td>
         </tr>))}</tbody>
-    </table></div> : <div class="tx-empty">No online orders yet.</div>}
+    </table></div> : <div class="tx-empty">{pending.length ? 'No paid online orders yet.' : 'No online orders yet.'}</div>}
   </div>
 
   <div data-panel="all" hidden style="margin-top:18px">
