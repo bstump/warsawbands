@@ -98,7 +98,8 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
       ${done ? `<div class="mitem mdone" role="status" style="display:block"><strong>${esc(done.text)}</strong>${done.print ? ` <a href="${esc(done.print)}" target="_blank">Print the tickets</a>` : ''}</div>` : ''}
       <form class="mitem" data-import-form style="display:block">
         <strong>Add students</strong>
-        <label class="field" style="margin-top:10px">One student name per line<textarea name="text" rows="6" placeholder="Lucas Brown&#10;Emma Davis" required></textarea></label>
+        <label class="field" style="margin-top:10px">One student name per line<textarea name="text" rows="6" placeholder="Lucas Brown&#10;Emma Davis" required aria-describedby="mnames-hint"></textarea></label>
+        <p class="mnote" id="mnames-hint" style="margin-top:4px">Paste names only, one per line (other columns become part of the name).</p>
         ${ev?.types.length ? `<div class="mblocks">
           <label class="mcheck"><input type="checkbox" name="blocks">Assign tickets to each student</label>
           ${ev.types.map((t) => `<div class="mtype" data-type="${t.id}">

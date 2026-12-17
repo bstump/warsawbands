@@ -1,28 +1,64 @@
 /**
- * Helpers for tests that run against the LOCAL dev server and the LOCAL D1 database (never the real site).
- * Each test makes its own data (an event, students, an admin sign-in) with a unique tag and removes exactly that
- * when it's done, so it doesn't disturb anything you're working on.
+ * Helpers for tests that run against a LOCAL TEST server with its OWN database (never the real site, and never the
+ * data of your own `astro dev`): port 4329, local D1/R2 in `.wrangler/test-state`, set up from the migrations.
+ * `npm test` (tests/run.mjs) starts that server once for the whole run; a single file run with `node --test` starts
+ * it itself if it isn't up. Each test makes its own data (an event, students, an admin sign-in) with a unique tag and
+ * removes exactly that when it's done.
  */
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, readdirSync, readFileSync, writeFileSync, rmSync, mkdirSync, openSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomBytes } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-export const BASE = process.env.TEST_BASE_URL || 'http://localhost:4321';
+export const PORT = 4329;
+export const BASE = process.env.TEST_BASE_URL || `http://localhost:${PORT}`;
 if (!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(BASE)) throw new Error(`Tests only run against a local server, not ${BASE}`);
+/** The test server's own local state (D1, R2), apart from your dev server's `.wrangler/state`. */
+export const STATE = join(ROOT, '.wrangler', 'test-state');
+const PIDFILE = join(STATE, 'server.pid');
 
-const tmp = mkdtempSync(join(tmpdir(), 'wb-tests-'));
-process.on('exit', () => rmSync(tmp, { recursive: true, force: true }));
+/** Bring the test database up to date with the migrations (creates it the first time). */
+export function migrateTestDb() {
+  mkdirSync(STATE, { recursive: true });
+  execFileSync('npx', ['wrangler', 'd1', 'migrations', 'apply', 'DB', '--local', '--persist-to', STATE], { cwd: ROOT, stdio: 'ignore', env: { ...process.env, CI: '1' } });
+}
 
-/** Run SQL on the local D1 database; returns one result array per statement. */
+let db;
+function open() {
+  if (db) return db;
+  const dir = join(STATE, 'v3', 'd1', 'miniflare-D1DatabaseObject');
+  if (!existsSync(dir)) migrateTestDb();
+  const file = readdirSync(dir).find((f) => f.endsWith('.sqlite') && f !== 'metadata.sqlite');
+  if (!file) throw new Error(`No test database in ${dir}: run \`npm test\` once to set it up.`);
+  db = new DatabaseSync(join(dir, file));
+  db.exec('PRAGMA busy_timeout = 10000');
+  return db;
+}
+/** Split SQL into statements on the semicolons outside quotes and comments. */
+function statements(text) {
+  const out = []; let cur = '', i = 0;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === "'" || c === '"' || c === '`') { const j = text.indexOf(c, i + 1); const end = j < 0 ? text.length : j + 1; cur += text.slice(i, end); i = end; while (text[i] === c) { const k = text.indexOf(c, i + 1); const e2 = k < 0 ? text.length : k + 1; cur += text.slice(i, e2); i = e2; } continue; }
+    if (c === '-' && text[i + 1] === '-') { const j = text.indexOf('\n', i); i = j < 0 ? text.length : j; continue; }
+    if (c === '/' && text[i + 1] === '*') { const j = text.indexOf('*/', i + 2); i = j < 0 ? text.length : j + 2; continue; }
+    if (c === ';') { if (cur.trim()) out.push(cur.trim()); cur = ''; i++; continue; }
+    cur += c; i++;
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+/** Run SQL on the test database; returns one result array per statement (rows as plain objects; [] for writes). */
 export function sql(query) {
-  const file = join(tmp, `q${Date.now()}${Math.random().toString(36).slice(2)}.sql`);
-  writeFileSync(file, query);
-  const out = execFileSync('npx', ['wrangler', 'd1', 'execute', 'DB', '--local', '--json', '--file', file], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
-  return JSON.parse(out.toString()).map((r) => r.results);
+  const d = open();
+  return statements(query).map((s) => {
+    const st = d.prepare(s);
+    if (st.columns().length) return st.all().map((r) => ({ ...r }));
+    st.run(); return [];
+  });
 }
 export const q = (v) => (v === null || v === undefined ? 'NULL' : typeof v === 'number' ? String(v) : `'${String(v).replace(/'/g, "''")}'`);
 
@@ -34,16 +70,31 @@ export function devVar(name) {
 }
 
 let started = false;
-/** Make sure the local dev server is up (starts it in the background if it isn't, and stops it in stopServer). */
+/** Make sure the test server is up (starts it if it isn't, and stops it in stopServer). */
 export async function startServer() {
   if (await up()) return;
-  execFileSync('npx', ['astro', 'dev', '--background'], { cwd: ROOT, stdio: 'ignore' });
+  migrateTestDb();
+  const log = openSync(join(STATE, 'server.log'), 'w');
+  const child = spawn('npx', ['astro', 'dev', '--port', String(PORT), '--ignore-lock'], {
+    cwd: ROOT, detached: true, stdio: ['ignore', log, log], env: { ...process.env, WB_TEST_STATE: STATE },
+  });
+  child.unref();
+  writeFileSync(PIDFILE, String(child.pid));
   started = true;
-  for (let i = 0; i < 60; i++) { if (await up()) return; await new Promise((r) => setTimeout(r, 1000)); }
-  throw new Error(`The dev server didn't start at ${BASE}`);
+  for (let i = 0; i < 90; i++) { if (await up()) return; await new Promise((r) => setTimeout(r, 1000)); }
+  throw new Error(`The test server didn't start at ${BASE} (see ${join(STATE, 'server.log')})`);
 }
-export function stopServer() { if (started) execFileSync('npx', ['astro', 'dev', 'stop'], { cwd: ROOT, stdio: 'ignore' }); }
-async function up() { try { return (await fetch(BASE + '/', { redirect: 'manual' })).status < 500; } catch { return false; } }
+/** Stop the test server if this process started it. */
+export function stopServer() { if (started) killServer(); }
+export function killServer() {
+  if (!existsSync(PIDFILE)) return;
+  const pid = Number(readFileSync(PIDFILE, 'utf8'));
+  try { process.kill(-pid, 'SIGTERM'); } catch {}
+  rmSync(PIDFILE, { force: true });
+}
+async function up() {
+  try { return (await fetch(BASE + '/', { redirect: 'manual', signal: AbortSignal.timeout(5000) })).status < 500; } catch { return false; }
+}
 
 /**
  * A ticketed test event (hidden unless `published`) with ticket types, two students and a signed-in admin. All tagged, so `cleanup` removes

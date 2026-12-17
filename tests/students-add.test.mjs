@@ -223,6 +223,26 @@ test('duplicate names: one already on the list, or listed twice, adds nobody and
   assert.equal(sql(`SELECT COUNT(*) AS n FROM students WHERE name = ${q(name('Spacey') + ' McSpace')}`)[0][0].n, 1);
 });
 
+test('a paste from a spreadsheet: columns are joined with spaces (never cut to the first column); empty cells dropped', async () => {
+  const before = sql(`SELECT COUNT(*) AS n FROM students`)[0][0].n;
+  // "<tag>" "A" "Adams" in three columns, as a spreadsheet pastes them; extra tabs, blank cells, a trailing tab, Windows line ends.
+  const text = [`${f.tag}\tA\tAdams`, `${f.tag}\t\tV\t\tAlcala\t`, `  ${f.tag}\tC  \t  Allen  `, '\t\t'].join('\r\n');
+  const want = [name('A Adams'), name('V Alcala'), name('C Allen')];
+  const r = await edit(f, { action: 'tix-student-import', text, blocks: { event: f.event.id, types: [{ id: f.types[0].id, n: 1 }] } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.n, 3, 'the blank line adds nobody');
+  checkAdded(want, [{ type: f.types[0], n: 1 }], r.body.blocks);
+  const [rows] = sql(`SELECT name FROM students WHERE id > (SELECT MAX(id) - 3 FROM students) ORDER BY id`);
+  assert.deepEqual(rows.map((x) => x.name), want, 'saved exactly as joined');
+  assert.equal(sql(`SELECT COUNT(*) AS n FROM students`)[0][0].n, before + 3);
+  assert.equal(sql(`SELECT COUNT(*) AS n FROM students WHERE length(name) <= 2`)[0][0].n, 0, 'no one-letter students');
+  // Pasting the same columns again is a duplicate: refused, nobody added.
+  const again = await edit(f, { action: 'tix-student-import', text });
+  assert.equal(again.status, 400);
+  assert.match(again.body.error, /are already students\. Nobody was added\./);
+  assert.equal(sql(`SELECT COUNT(*) AS n FROM students`)[0][0].n, before + 3);
+});
+
 test('in the browser: a duplicate name shows the message, keeps the list in the box, and adds nobody', async () => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   await ctx.addCookies([{ name: 'wb_session', value: f.token, url: BASE }]);
@@ -232,6 +252,8 @@ test('in the browser: a duplicate name shows the message, keeps the list in the 
   await p.locator('.mtabs [data-tab="students"]').click();
   const form = p.locator('[data-import-form]');
   await form.waitFor();
+  assert.equal(await p.locator('#mnames-hint').innerText(), 'Paste names only, one per line (other columns become part of the name).');
+  assert.equal(await form.locator('textarea').getAttribute('aria-describedby'), 'mnames-hint');
   const text = `${name('Brand New')}\n${f.students[0].name.toLowerCase()}`;
   await form.locator('textarea').fill(text);
   const before = sql(`SELECT * FROM students ORDER BY id; SELECT * FROM ticket_blocks ORDER BY id;`);

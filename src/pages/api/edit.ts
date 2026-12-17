@@ -157,7 +157,9 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
       case 'tix-students': return json({ students: await T.listStudents(), event: b.event ? await T.blockEventInfo(Number(b.event)) : null });
       case 'tix-student-import': {
         // One name per line; with `blocks: { event, n }` each new student also gets a block of n tickets for that event.
-        const lines = String(b.text ?? '').split(/\r?\n/).map((l) => l.split('\t')[0].trim()).filter(Boolean).slice(0, 300);
+        // A paste from a spreadsheet joins its columns with spaces ("A⇥Adams" is "A Adams", Bobbie Dec 17, 2026: keeping
+        // only the first column made 224 one-letter students); empty cells are dropped.
+        const lines = String(b.text ?? '').split(/\r?\n/).map((l) => l.split('\t').map((c) => c.trim()).filter(Boolean).join(' ')).filter(Boolean).slice(0, 300);
         if (!lines.length) return fail('Type at least one name, one per line.');
         // blocks.types: [{ id, n }] per ticket type (a plain blocks.n is that many of the first type).
         const want = b.blocks ? { event: Number(b.blocks.event), mix: Array.isArray(b.blocks.types) ? b.blocks.types.map((m: any) => ({ type_id: Number(m.id), n: Number(m.n) })) : Number(b.blocks.n) } : null;
