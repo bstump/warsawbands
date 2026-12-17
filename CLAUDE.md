@@ -130,6 +130,8 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   Printing never reprints sold, checked-in or void tickets (Bobbie, Dec 17, 2026); a block's Print button is disabled when
   the block is void or every ticket is sold.
   Editors record who bought paper tickets in a block's Sales dialog.
+  The Ticket blocks list has **one line per student** (Bobbie, Dec 17, 2026): name and seller code once ("2 blocks · 3 of 10 sold"), each of their
+  blocks underneath with its own numbers, Print, Sales and ⋯ (`<tbody data-student-group>`; search shows or hides the whole student).
   Bobbie had the student sign-in page (`/sell`) removed (Dec 12, 2026): students don't sign in; their code is only for crediting sales.
 - **Online:** Buy box → our checkout (`/events/<slug>/checkout`) saves a pending order → pay on **GiveButter** as a one-time
   donation (Bobbie's choice): the campaign’s donation link (one campaign can serve every event) gets `?amount=` and the order token as `utm_content` (`payUrl`).

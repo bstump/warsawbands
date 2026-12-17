@@ -200,8 +200,8 @@ function init(root: HTMLElement) {
   }));
   root.querySelector<HTMLInputElement>('[data-search]')?.addEventListener('input', (e) => {
     const q = (e.target as HTMLInputElement).value.trim().toLowerCase().replace(/^#/, '');
-    root.querySelectorAll<HTMLElement>('tr[data-q]').forEach((tr) => (tr.hidden = !!q && !tr.dataset.q!.includes(q)));
-    if (q) { const all = tabs.find((t) => t.dataset.tab === 'all'); const cur = tabs.find((t) => t.getAttribute('aria-selected') === 'true'); if (cur?.dataset.tab === 'blocks' && !root.querySelector('[data-panel=blocks] tr[data-q]:not([hidden])')) all?.click(); }
+    root.querySelectorAll<HTMLElement>('tr[data-q], tbody[data-q]').forEach((tr) => (tr.hidden = !!q && !tr.dataset.q!.includes(q)));
+    if (q) { const all = tabs.find((t) => t.dataset.tab === 'all'); const cur = tabs.find((t) => t.getAttribute('aria-selected') === 'true'); if (cur?.dataset.tab === 'blocks' && !root.querySelector('[data-panel=blocks] tbody[data-q]:not([hidden])')) all?.click(); }
   });
 
   /* resend */
@@ -341,7 +341,7 @@ function init(root: HTMLElement) {
       go.textContent = count ? `Make ${count} ${count === 1 ? 'block' : 'blocks'}` : 'Make blocks';
       go.disabled = !count || !n;
       if (!count || !n) { prev.innerHTML = '<strong style="font-size:16px">Pick students to see the blocks</strong>'; return; }
-      const prior = (id: number) => root.querySelectorAll(`[data-panel=blocks] tbody tr`).length && [...root.querySelectorAll<HTMLElement>('[data-panel=blocks] tbody tr')].filter((tr) => tr.dataset.q?.includes(students.find((s) => s.id === id)!.code)).length;
+      const prior = (id: number) => root.querySelectorAll(`[data-panel=blocks] tr[data-block-row][data-student="${id}"]`).length;
       const ord = (k: number) => `${k}${k % 10 === 1 && k !== 11 ? 'st' : k % 10 === 2 && k !== 12 ? 'nd' : k % 10 === 3 && k !== 13 ? 'rd' : 'th'}`;
       const items = chosen.map((s, i) => { const p = prior(s.id); return `<li>Block ${letter(blocksN + i)} · ${esc(s.name)} · #${no4(s0 + i * n)}–${no4(s0 + (i + 1) * n - 1)}${p ? ` (${ord(p + 1)} block)` : ''}${ranges(s0 + i * n)}</li>`; }).join('');
       const limit = (root.querySelector<HTMLInputElement>('[data-set=tix_limit]')?.value || '').replace(/\D/g, '');
