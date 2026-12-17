@@ -114,7 +114,9 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
               <td style="font-size:14px">{b.buyers} of {b.sold}{b.buyers < b.sold && <span class="tx-missing"> · {b.sold - b.buyers} missing</span>}</td>
               <td style="font-size:14px">{b.printed_at ? stamp(b.printed_at, false).split(',')[0] : <span class="tx-pill orange">Not printed</span>}</td>
               <td class="acts">
-                <a class="tx-btn white xs" href={`${base}/tickets/print?block=${b.id}`} target="_blank"><Fragment set:html={icon('print', 15)} />Print</a>
+                {b.total && b.sold < b.total
+                  ? <a class="tx-btn white xs" href={`${base}/tickets/print?block=${b.id}`} target="_blank"><Fragment set:html={icon('print', 15)} />Print</a>
+                  : <button type="button" class="tx-btn white xs" disabled title={b.total ? 'Every ticket in this block is sold' : 'This block is void'}><Fragment set:html={icon('print', 15)} />Print</button>}
                 <button type="button" class="tx-btn white xs" data-sales={b.id}><Fragment set:html={icon('list', 15)} />Sales</button>
                 <button type="button" class="tx-more" data-menu={b.id} data-letter={b.letter} aria-label={`More for block ${b.letter}`}>⋯</button>
               </td>

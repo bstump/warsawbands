@@ -260,13 +260,12 @@ function init(root: HTMLElement) {
       </div>` : ''}
       <div style="display:flex;gap:14px;margin-top:20px;flex-wrap:wrap">
         ${types.length > 1 ? '' : '<label class="tx-field" style="width:200px">Tickets per student<input name="per" inputmode="numeric" value="5"></label>'}
-        <label class="tx-field" style="width:200px">Numbers start at<input name="start" inputmode="numeric" value="#${no4(next)}"><span class="hint">Next free number</span></label>
       </div>
       <div class="tx-preview" data-preview></div>
       <label class="tx-check"><input type="checkbox" name="print" checked>Open the print sheet when done</label>
       <div class="tx-dlg-acts"><button type="button" class="tx-btn ghost" data-close>Cancel</button><button type="button" class="tx-btn orange" data-go>Make blocks</button></div>`);
     let chosen: St[] = [];
-    const per = d.querySelector<HTMLInputElement>('[name=per]'), start = d.querySelector<HTMLInputElement>('[name=start]')!;
+    const per = d.querySelector<HTMLInputElement>('[name=per]');
     // Several types: a count per type (the same mix for every student picked; make another round for a different mix).
     const mixRows = [...d.querySelectorAll<HTMLElement>('[data-mix-type]')];
     const num = (v: string) => Math.min(500, Number(v.replace(/\D/g, '')) || 0);
@@ -282,7 +281,7 @@ function init(root: HTMLElement) {
     const blocksN = root.querySelectorAll('[data-panel=blocks] tbody tr').length;
     const letter = (i: number) => { let s = ''; i++; while (i > 0) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
     const update = () => {
-      const mix = mixNow(), n = mix.reduce((k, m) => k + m.n, 0), s0 = Number(start.value.replace(/\D/g, '')) || next;
+      const mix = mixNow(), n = mix.reduce((k, m) => k + m.n, 0), s0 = next;
       const tot = d.querySelector('[data-mix-total]'); if (tot) tot.textContent = `${n} ${n === 1 ? 'ticket' : 'tickets'}`;
       const used = mix.filter((m) => m.n > 0);
       // "(Adult #0161–0175 · Child #0176–0185)" for each block, when it has more than one type.
@@ -302,12 +301,12 @@ function init(root: HTMLElement) {
         + (left === null ? '' : `<div style="font-size:13px;color:${left < 0 ? '#9b1c1c' : '#5a4b3c'};margin-top:8px;${left < 0 ? 'font-weight:700' : ''}">${left < 0 ? `That’s ${-left} more than the ${limit} tickets set for this event.` : `Leaves ${left} of the ${limit} tickets${types.length > 1 ? ' (all types)' : ''} for online sales and more blocks.`}</div>`);
     };
     chosen = picker(d.querySelector<HTMLElement>('[data-students]')!, true, () => update());
-    per?.addEventListener('input', update); start.addEventListener('input', update);
+    per?.addEventListener('input', update);
     update();
     go.addEventListener('click', async () => {
       go.disabled = true;
       try {
-        const r = await api<{ blocks: number[] }>('tix-blocks', { event: eventId, students: chosen.map((s) => s.id), types: mixNow().map((m) => ({ id: m.t.id, n: m.n })), start: Number(start.value.replace(/\D/g, '')) || undefined });
+        const r = await api<{ blocks: number[] }>('tix-blocks', { event: eventId, students: chosen.map((s) => s.id), types: mixNow().map((m) => ({ id: m.t.id, n: m.n })) });
         if (d.querySelector<HTMLInputElement>('[name=print]')!.checked) window.open(`/events/${root.dataset.slug}/tickets/print?block=${r.blocks.join(',')}`, '_blank');
         d.close(); reload();
       } catch (e) { toast((e as Error).message, true); go.disabled = false; }

@@ -246,9 +246,9 @@ async function insertTickets(eventId: number, first: number, count: number, fiel
 }
 
 /* ---------- blocks ---------- */
-export async function blockPlan(eventId: number, studentIds: number[], perStudent: number, start?: number) {
-  const next = await nextNo(eventId);
-  const first = Math.max(next, start ?? next);
+/** Blocks always take the next free numbers (editors can't pick a start, so blocks never overlap). */
+export async function blockPlan(eventId: number, studentIds: number[], perStudent: number) {
+  const first = await nextNo(eventId);
   const { n } = (await DB().prepare('SELECT COUNT(*) AS n FROM ticket_blocks WHERE event_id = ?').bind(eventId).first<{ n: number }>())!;
   return studentIds.map((sid, i) => ({ student_id: sid, letter: LETTERS(n + i), first_no: first + i * perStudent, last_no: first + (i + 1) * perStudent - 1 }));
 }
@@ -269,19 +269,18 @@ export async function cleanMix(eventId: number, mix: BlockMix | number) {
   if (!(per >= 1 && per <= 500)) throw new Error('Tickets per student: use a total from 1 to 500.');
   return { mix: out, per };
 }
-export async function makeBlocks(eventId: number, studentIds: number[], perOrMix: number | BlockMix, start?: number) {
+export async function makeBlocks(eventId: number, studentIds: number[], perOrMix: number | BlockMix) {
   const e = await getTicketEvent(eventId);
   if (!e) throw new Error('Event not found.');
   if (!studentIds.length) throw new Error('Pick at least one student.');
   // Each block is numbered in one run, grouped by type in the types' order (Adult #0161–0175, then Child #0176–0185).
   const { mix, per: perStudent } = await cleanMix(eventId, perOrMix);
-  if (start !== undefined && start < (await nextNo(eventId))) throw new Error(`Numbers up to #${no4((await nextNo(eventId)) - 1)} are already used.`);
   const total = studentIds.length * perStudent;
   if (e.tix_limit && (await issuedCount(eventId)) + total > e.tix_limit) throw new Error(`That’s more than the ${e.tix_limit} tickets set for this event.`);
   // All the blocks and their tickets go in as one batch (one transaction): all or nothing. If an online order takes
   // the same numbers at that moment, the batch is refused (numbers are unique per event); plan again and retry.
   for (let attempt = 1; ; attempt++) {
-    const plan = await blockPlan(eventId, studentIds, perStudent, start);
+    const plan = await blockPlan(eventId, studentIds, perStudent);
     const stmts = plan.flatMap((p) => [
       DB().prepare('INSERT INTO ticket_blocks (event_id, letter, student_id, first_no, last_no) VALUES (?,?,?,?,?)').bind(eventId, p.letter, p.student_id, p.first_no, p.last_no),
       ...mix.map((m, k) => DB().prepare(`INSERT INTO tickets (event_id, no, code, block_id, seller_id, issued_at, type_id, price)
@@ -293,7 +292,6 @@ export async function makeBlocks(eventId: number, studentIds: number[], perOrMix
     } catch (err) {
       const clash = /UNIQUE[^]*tickets\.(no|event_id|code)/i.test(String(err));
       if (!clash || attempt >= 4) throw err;
-      if (start !== undefined && /tickets\.(no|event_id)/i.test(String(err))) throw new Error('Those numbers were just taken (tickets sold online at the same moment). Try again with a later starting number.');
       continue;
     }
     const { results } = await DB().prepare(`SELECT id FROM ticket_blocks WHERE event_id = ? AND first_no IN (${plan.map(() => '?').join(',')}) ORDER BY first_no`).bind(eventId, ...plan.map((p) => p.first_no)).all<{ id: number }>();

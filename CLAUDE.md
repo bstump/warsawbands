@@ -108,12 +108,15 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
 - Turned on per event in the editors' **Tickets** section on the event page (`src/components/TicketsAdmin.astro`,
   `src/edit/tickets-admin.ts`); settings save live. Data: migrations `0006`–`0011`, logic in `src/lib/tickets.ts`.
 - **Paper tickets:** editors make numbered blocks for students (Manage → Students holds the sellers and their 6-digit codes;
-  code cards at `/admin/student-cards`). Print sheets `/events/<slug>/tickets/print?block=`, laid out for Avery 5371 perforated business cards (10 per Letter sheet, 3.5″ × 2″, nothing drawn on the perforations), each ticket
+  Bobbie had the code cards page removed Dec 17, 2026; envelope stickers carry the codes). Blocks always take the next free
+  numbers (no "Numbers start at" field, Bobbie Dec 17, 2026). Print sheets `/events/<slug>/tickets/print?block=`, laid out for Avery 5371 perforated business cards (10 per Letter sheet, 3.5″ × 2″, nothing drawn on the perforations), each ticket
   with its own 8-character code + QR and the time it was issued. The sheet's 0.75″ side margins are perforated per card, so each ticket
   tears off with a stub: it shows the type and number sideways ("ADULT No. 0172"; "TICKET" for one-type events), centered in the margin,
   and the left column prints upside down so its stubs land in the left margin (mockup row "Proposal — ticket stub in the margin", Bobbie approved Dec 15, 2026).
-  The print page's bar offers **One block per page** (default) or **All blocks together** (tickets run on, 10 a sheet, to save paper;
-  each ticket still says who sells it); shown when printing more than one block, remembered in the `wb_print_layout` cookie (`?layout=`).
+  The print page's bar offers **All blocks together** (default; tickets run on, 10 a sheet, to save paper;
+  each ticket still says who sells it) or **One block per page**; shown when printing more than one block, remembered in the `wb_print_layout` cookie (`?layout=`).
+  Printing never reprints sold, checked-in or void tickets (Bobbie, Dec 17, 2026); a block's Print button is disabled when
+  the block is void or every ticket is sold.
   Editors record who bought paper tickets in a block's Sales dialog.
   Bobbie had the student sign-in page (`/sell`) removed (Dec 12, 2026): students don't sign in; their code is only for crediting sales.
 - **Online:** Buy box → our checkout (`/events/<slug>/checkout`) saves a pending order → pay on **GiveButter** as a one-time

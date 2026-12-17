@@ -133,7 +133,7 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
       case 'tix-blocks': {
         // types: [{id, n}] = how many of each type per student (the older per: n = that many of the first type).
         const mix = Array.isArray(b.types) ? b.types.map((m: any) => ({ type_id: Number(m?.id), n: Number(m?.n) })) : Number(b.per);
-        const ids = await T.makeBlocks(Number(b.event), (b.students ?? []).map(Number), mix, b.start ? Number(b.start) : undefined);
+        const ids = await T.makeBlocks(Number(b.event), (b.students ?? []).map(Number), mix);
         return json({ ok: true, blocks: ids });
       }
       case 'tix-block': {

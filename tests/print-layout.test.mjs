@@ -1,4 +1,4 @@
-// Printing tickets: one block per page, or all blocks run on together to save paper; the choice is remembered
+// Printing tickets: all blocks run on together to save paper (default), or one block per page; the choice is remembered
 // (local dev server + local D1; makes and removes its own data).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -25,11 +25,18 @@ const sellers = (html) => [...html.matchAll(/>Sold by [^<]*(Student One|Student 
 const url = `/events/${'SLUG'}/tickets/print`;
 const p = (q = '') => url.replace('SLUG', f.event.slug) + q;
 
-test('one block per page is the default: each block starts a new sheet', async () => {
+test('all blocks together is the default (Bobbie, Dec 17, 2026)', async () => {
   const { html } = await get(p());
+  assert.equal(sheets(html), 2);
+  assert.match(html, /<a href="[^"]*layout=together" aria-current="true">All blocks together<\/a>/);
+});
+
+test('one block per page: each block starts a new sheet', async () => {
+  const { html, setCookie } = await get(p('?layout=blocks'));
   assert.equal(sheets(html), 3);
   assert.match(heads(html)[0], /Block A · .*Student One .*#0001–0004/);
   assert.match(html, /<a href="[^"]*layout=blocks" aria-current="true">One block per page<\/a>/);
+  assert.match(setCookie, /wb_print_layout=blocks/);
 });
 
 test('all blocks together runs the tickets on, 10 a sheet, each still saying who sells it', async () => {
@@ -42,11 +49,11 @@ test('all blocks together runs the tickets on, 10 a sheet, each still saying who
 });
 
 test('the choice is remembered for the next print', async () => {
-  const { html } = await get(p(), `${f.cookie}; wb_print_layout=together`);
-  assert.equal(sheets(html), 2);
-  const back = await get(p('?layout=blocks'), `${f.cookie}; wb_print_layout=together`);
-  assert.equal(sheets(back.html), 3);
-  assert.match(back.setCookie, /wb_print_layout=blocks/);
+  const { html } = await get(p(), `${f.cookie}; wb_print_layout=blocks`);
+  assert.equal(sheets(html), 3);
+  const back = await get(p('?layout=together'), `${f.cookie}; wb_print_layout=blocks`);
+  assert.equal(sheets(back.html), 2);
+  assert.match(back.setCookie, /wb_print_layout=together/);
 });
 
 test('printing one block shows no layout choice', async () => {

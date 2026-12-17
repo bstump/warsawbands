@@ -94,7 +94,7 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
       </form>
       <div class="mrow" style="justify-content:space-between;align-items:center;margin-top:18px">
         <strong>${students.length} ${students.length === 1 ? 'student' : 'students'}</strong>
-        <span class="mrow"><a class="btn btn-sm mbtn mbtn-white" href="/admin/student-cards" target="_blank"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9V3h12v6M6 18H4a2 2 0 01-2-2v-5a2 2 0 012-2h16a2 2 0 012 2v5a2 2 0 01-2 2h-2"/><rect x="6" y="14" width="12" height="7"/></svg>Print code cards</a><button type="button" class="btn btn-sm mbtn mbtn-white" data-import>Import list</button></span>
+        <span class="mrow"><button type="button" class="btn btn-sm mbtn mbtn-white" data-import>Import list</button></span>
       </div>
       <form class="mitem" data-import-form hidden style="display:block;margin-top:12px">
         <label class="field">One student name per line<textarea name="text" rows="6" placeholder="Lucas Brown&#10;Emma Davis"></textarea></label>
