@@ -269,14 +269,13 @@ export async function cleanMix(eventId: number, mix: BlockMix | number) {
   if (!(per >= 1 && per <= 500)) throw new Error('Tickets per student: use a total from 1 to 500.');
   return { mix: out, per };
 }
-/** Upcoming events with tickets turned on (Manage → Students can make blocks for one), with the type blocks of a plain
- *  number are made of (the first type). */
-export async function upcomingTicketEvents() {
-  const { results } = await DB().prepare(`SELECT e.id, e.title, e.date, e.slug,
+/** Manage → Students on an event page: the event (if it sells tickets) and the type blocks of a plain number are made of
+ *  (its first type). */
+export async function blockEventInfo(eventId: number) {
+  return DB().prepare(`SELECT e.id, e.title, e.slug,
       (SELECT y.name FROM ticket_types y WHERE y.event_id = e.id AND y.active = 1 ORDER BY y.sort, y.id LIMIT 1) AS type_name,
       (SELECT COUNT(*) FROM ticket_types y WHERE y.event_id = e.id AND y.active = 1) AS types
-    FROM events e WHERE e.tix_on = 1 AND e.date >= date('now', '-1 day') ORDER BY e.date, e.id`).all<{ id: number; title: string; date: string; slug: string; type_name: string | null; types: number }>();
-  return results;
+    FROM events e WHERE e.id = ? AND e.tix_on = 1`).bind(eventId).first<{ id: number; title: string; slug: string; type_name: string | null; types: number }>();
 }
 /** The checks makeBlocks does, without making anything: the event sells tickets, the count is allowed, the limit holds. */
 export async function checkBlocks(eventId: number, students: number, per: number) {

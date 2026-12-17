@@ -154,7 +154,7 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         if (!(await sendTicketEmail(o.token, url.origin))) return fail('The email couldn’t be sent. Check that email sending is set up.');
         return json({ ok: true });
       }
-      case 'tix-students': return json({ students: await T.listStudents(), events: await T.upcomingTicketEvents() });
+      case 'tix-students': return json({ students: await T.listStudents(), event: b.event ? await T.blockEventInfo(Number(b.event)) : null });
       case 'tix-student-import': {
         // One name per line; with `blocks: { event, n }` each new student also gets a block of n tickets for that event.
         const lines = String(b.text ?? '').split(/\r?\n/).map((l) => l.split('\t')[0].trim()).filter(Boolean).slice(0, 300);

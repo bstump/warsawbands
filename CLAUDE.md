@@ -52,7 +52,7 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   similar title) are linked; the date/time come from ParentSquare. Later feed changes update fields not edited on the site
   (compared with `feed_*` columns). Deleting a synced event leaves a dismissed stub so it doesn't come back.
 - Times copied from the old site were 5 hours early (time-zone bug); linked events get ParentSquare's time.
-- **Manage panel:** Drafts, Users, Contacts, Calendar and Settings (all but Drafts admins only). Tabs are disabled while a tab loads.
+- **Manage panel:** Drafts, Students (event pages only), Users, Contacts, Calendar and Settings (Users and after: admins only). Tabs are disabled while a tab loads.
   Drafts leaves out ParentSquare events not approved yet (pending/dismissed); Calendar lists upcoming dismissed events with "Bring back". Bobbie had the Messages inbox removed: emails go straight to the band.
 - **Roles:** `admin` (manage users + settings) and `editor` (content only). Invites are emailed links (`/admin/invite?token=…`, 7 days);
   inviting an existing user works as a password reset. First account via `/admin/setup` + `ADMIN_SETUP_KEY`.
@@ -113,9 +113,9 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   `src/edit/tickets-admin.ts`); settings save live. Data: migrations `0006`–`0011`, logic in `src/lib/tickets.ts`.
 - **Paper tickets:** editors make numbered blocks for students (Manage → Students holds the sellers and their 6-digit codes. Bobbie (Dec 17, 2026): one way to add students,
   the list at the top ("One student name per line"; Enter is a new line, never a submit; no single add, no Import list button),
-  with "Assign [− 5 +] tickets to each student for <event>" (upcoming events with tickets on; the event page's own event
-  when opened there; blocks of the event's first type), which makes a block for each new student (`tix-student-import`
-  with `blocks`; checked before anyone is added);
+  with "Assign [− 5 +] tickets to each student", which makes a block for each new student for the event page's event (blocks
+  of its first type; `tix-student-import` with `blocks`, checked before anyone is added). The Students tab is only in
+  Manage on an event page (the Assign line only when that event sells tickets);
   Bobbie had the code cards page removed Dec 17, 2026; envelope stickers carry the codes). Blocks always take the next free
   numbers (no "Numbers start at" field, Bobbie Dec 17, 2026). Print sheets `/events/<slug>/tickets/print?block=`, laid out for Avery 5371 perforated business cards (10 per Letter sheet, 3.5″ × 2″, nothing drawn on the perforations), each ticket
   with its own 8-character code + QR and the time it was issued. The sheet's 0.75″ side margins are perforated per card, so each ticket

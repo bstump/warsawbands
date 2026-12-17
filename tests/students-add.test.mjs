@@ -1,5 +1,6 @@
 // Manage → Students (Bobbie, Dec 17, 2026): one way to add students, the list (one name per line) at the top; Enter
-// starts a new line; "Assign [− 5 +] tickets to each student for <event>" also makes a block for each new student
+// starts a new line; "Assign [− 5 +] tickets to each student" also makes a block for each new student for the event page's
+// event; the Students tab is only on event pages
 // (API + real browser; local dev server + local D1; makes and removes its own data).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -11,11 +12,13 @@ after(async () => { await browser?.close(); cleanup(f); stopServer(); });
 const name = (s) => `${f.tag} ${s}`; // cleanup removes students named "<tag> …"
 const blocksOf = () => sql(`SELECT b.id, b.first_no, b.last_no, s.name FROM ticket_blocks b JOIN students s ON s.id = b.student_id WHERE b.event_id = ${f.event.id} ORDER BY b.first_no`)[0];
 
-test('the Students list offers the upcoming events that sell tickets, with the type blocks are made of', async () => {
-  const r = await edit(f, { action: 'tix-students' });
-  const ev = r.body.events.find((e) => e.id === f.event.id);
-  assert.ok(ev, 'the test event is offered');
-  assert.deepEqual([ev.type_name, ev.types], ['Adult', 2]);
+test('on an event page the Students tab gets that event (if it sells tickets) and the type blocks are made of', async () => {
+  const r = await edit(f, { action: 'tix-students', event: f.event.id });
+  assert.deepEqual([r.body.event.id, r.body.event.type_name, r.body.event.types], [f.event.id, 'Adult', 2]);
+  assert.equal((await edit(f, { action: 'tix-students' })).body.event, null);
+  sql(`UPDATE events SET tix_on = 0 WHERE id = ${f.event.id}`);
+  assert.equal((await edit(f, { action: 'tix-students', event: f.event.id })).body.event, null, 'no tickets, no blocks');
+  sql(`UPDATE events SET tix_on = 1 WHERE id = ${f.event.id}`);
 });
 
 test('adding a list with blocks: each new student gets a block of that many tickets (the first type), numbered on', async () => {
@@ -71,8 +74,8 @@ test('in the browser: the list is at the top, Enter makes a new line, and Assign
 
   assert.equal(await form.locator('[name=n]').inputValue(), '5', 'defaults to 5');
   assert.equal(await form.locator('[name=blocks]').isChecked(), false);
-  assert.equal(await form.locator('[name=event]').inputValue(), String(f.event.id), 'this event page’s event is picked');
-  assert.match(await form.locator('.mblocks').innerText(), /Adult tickets\s+to each student for/);
+  assert.equal(await form.locator('[name=event], select').count(), 0, 'no event to pick: it’s this page’s event');
+  assert.match((await form.locator('.mblocks').innerText()).replace(/\s+/g, ' '), /^Assign − \+ Adult tickets to each student$/);
   await form.locator('.mstep [data-d="1"]').click();
   await form.locator('.mstep [data-d="-1"]').click();
   assert.equal(await form.locator('[name=blocks]').isChecked(), true, 'using the +/− box ticks Assign');
@@ -87,4 +90,16 @@ test('in the browser: the list is at the top, Enter makes a new line, and Assign
   assert.deepEqual(blocksOf().slice(-2).map((b) => [b.name, b.first_no, b.last_no]), [[name('Dee Fox'), 11, 15], [name('Eli Gray'), 16, 20]]);
   // The Tickets section behind the panel shows the new blocks without a reload.
   await page.waitForFunction((k) => document.querySelectorAll('[data-panel=blocks] tbody tr').length === k, sectionBefore + 2);
+});
+
+test('the Students tab is only in Manage on an event page', async () => {
+  for (const path of ['/', '/events', '/sponsors']) {
+    await page.goto(BASE + path, { waitUntil: 'load' });
+    await page.locator('[data-manage]').click();
+    await page.locator('.mtabs [data-tab="drafts"]').waitFor();
+    assert.equal(await page.locator('.mtabs [data-tab="students"]').count(), 0, path);
+  }
+  await page.goto(`${BASE}/events/${f.event.slug}`, { waitUntil: 'networkidle' });
+  await page.locator('[data-manage]').click();
+  assert.equal(await page.locator('.mtabs [data-tab="students"]').count(), 1);
 });
