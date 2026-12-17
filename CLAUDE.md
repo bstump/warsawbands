@@ -102,7 +102,7 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   2. Pushing to `main` deploys warsawbands.org automatically (Cloudflare builds from GitHub); `npm run deploy` is only for a manual deploy.
 - Possible follow-ups: make hide/delete/reorder wait for Publish; a real map embed key if Google's keyless embed is ever blocked.
 
-## Ticket sales (branch `tickets`, a proposal; not on main)
+## Ticket sales (live on warsawbands.org since Dec 17, 2026; merged from branch `tickets`)
 
 - Mockups: canvas page "Tickets" (Bobbie approved them; follow them exactly, the door scanner may differ).
 - Turned on per event in the editors' **Tickets** section on the event page (`src/components/TicketsAdmin.astro`,
@@ -151,7 +151,7 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   their `gb_tid` so duplicates can't make a second order. Covered by `tests/tickets-concurrency.test.mjs`.
 - **Door:** `/events/<slug>/scan` (editors) reads QR codes with the camera (jsQR). The ticket list is saved on the phone, so it keeps
   working offline; check-ins queue and sync later. The bar shows when the list was last updated. Printable door list too (Bobbie had the spreadsheet download removed).
-- **Proposal Worker:** wrangler env `tickets` → `warsawbands-tickets` on workers.dev with its own D1 copy (`warsawbands-tickets`), no
+- **Proposal Worker (to be removed now that tickets are live):** wrangler env `tickets` → `warsawbands-tickets` on workers.dev with its own D1 copy (`warsawbands-tickets`), no
   domains, no cron. Deploy with `npm run deploy:tickets` (the env is chosen at build time via `CLOUDFLARE_ENV`).
 
 ## Working with Bobbie
