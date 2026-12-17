@@ -44,9 +44,16 @@ const total = lines.reduce((n, t, i) => n + t.price * start[i], 0);
     <div class="tx-seller" data-seller-ok hidden={!student} aria-live="polite"><Fragment set:html={icon('check', 18, '#2e7d46', 3)} /><span>This sale counts for <strong data-seller-name>{student?.name ?? ''}</strong>.</span></div>
     <p class="tx-seller-bad" data-seller-bad hidden aria-live="polite"></p>
   </div>
+  {status.open && <div class="tx-donate" data-donate>
+    <label class="tx-field">Additional donation
+      <span class="tx-money-in"><span aria-hidden="true">$</span><input name="donation" inputmode="decimal" autocomplete="off" placeholder="0.00 (optional)" aria-describedby="tx-donate-err"></span>
+      <span class="tx-field-err" id="tx-donate-err" data-donate-err hidden></span>
+    </label>
+  </div>}
   <div class="tx-total"><span>Total</span><span class="tx-display" data-total>{money2(total)}</span></div>
+  <p class="tx-total-note" data-total-note hidden></p>
   <div style="margin-top:14px">
-    <button class="tx-btn ink lg full" type="submit" disabled={!status.open} data-go><Fragment set:html={icon('lock', 18, '#fbefc4')} />Check out</button>
+    <button class="tx-btn ink lg full" type="submit" disabled={!status.open} data-go><Fragment set:html={icon('lock', 18, '#fbefc4')} /><span data-go-text>Check out · {money2(total)}</span></button>
   </div>
   {!status.open && <p class="tx-closed">{status.soldOut ? 'Sold out. Thank you!' : status.types.length && !status.priced.length ? 'Tickets are sold by band students and at the door.' : 'Online ticket sales are closed. Tickets may still be available from band students or at the door.'}</p>}
   <div class="tx-fine">Secure card payment by GiveButter · Apple Pay &amp; Google Pay. Tickets are emailed right away; show them on your phone or print them.</div>
@@ -57,18 +64,40 @@ const total = lines.reduce((n, t, i) => n + t.price * start[i], 0);
     f.dataset.bound = '';
     const max = Number(f.dataset.max);
     const lines = [...f.querySelectorAll<HTMLElement>('[data-line]')];
-    const total = f.querySelector<HTMLElement>('[data-total]')!, go = f.querySelector<HTMLButtonElement>('[data-go]')!;
+    const total = f.querySelector<HTMLElement>('[data-total]')!, go = f.querySelector<HTMLButtonElement>('[data-go]')!, goText = f.querySelector<HTMLElement>('[data-go-text]')!;
+    const note = f.querySelector<HTMLElement>('[data-total-note]')!;
+    const don = f.querySelector<HTMLInputElement>('input[name=donation]'), donErr = f.querySelector<HTMLElement>('[data-donate-err]');
+    const usd = (c: number) => '$' + (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    // The additional donation in cents: 0 when blank, NaN when it isn't an amount (up to $5,000).
+    const donation = () => {
+      const v = (don?.value ?? '').replace(/[$,\s]/g, '');
+      if (!v) return 0;
+      if (!/^\d+(\.\d{1,2})?$/.test(v)) return NaN;
+      const c = Math.round(Number(v) * 100);
+      return c <= 500000 ? c : NaN;
+    };
     const input = (l: HTMLElement) => l.querySelector<HTMLInputElement>('input[type=hidden]')!;
     const val = (l: HTMLElement) => Number(input(l).value);
     const draw = () => {
       const n = lines.reduce((k, l) => k + val(l), 0);
-      total.textContent = `$${(lines.reduce((c, l) => c + val(l) * Number(l.dataset.price), 0) / 100).toFixed(2)}`;
+      const tix = lines.reduce((c, l) => c + val(l) * Number(l.dataset.price), 0), d = donation(), bad = Number.isNaN(d);
+      const sum = tix + (bad ? 0 : d);
+      total.textContent = usd(sum);
+      goText.textContent = `Check out · ${usd(sum)}`;
+      note.hidden = bad || !d;
+      note.textContent = `Tickets ${usd(tix)} + donation ${usd(d || 0)}`;
+      if (don && donErr) {
+        donErr.hidden = !bad;
+        donErr.textContent = bad ? 'Type an amount, like 10 or 12.50 (up to $5,000).' : '';
+        if (bad) don.setAttribute('aria-invalid', 'true'); else don.removeAttribute('aria-invalid');
+      }
       lines.forEach((l) => {
         l.querySelector<HTMLButtonElement>('[data-step="-1"]')!.disabled = !val(l);
         l.querySelector<HTMLButtonElement>('[data-step="1"]')!.disabled = n >= max;
       });
-      go.disabled = !n;
+      go.disabled = !n || bad;
     };
+    don?.addEventListener('input', () => draw());
     if (go.disabled) return; // sales closed
     lines.forEach((l) => l.querySelectorAll<HTMLButtonElement>('[data-step]').forEach((b) => b.addEventListener('click', () => {
       input(l).value = String(Math.max(0, val(l) + Number(b.dataset.step)));
@@ -103,6 +132,7 @@ const total = lines.reduce((n, t, i) => n + t.price * start[i], 0);
     change?.addEventListener('click', () => { seller.value = ''; show(null); change.hidden = true; seller.focus(); });
     f.addEventListener('submit', () => {
       const s = seller; if (s && !s.value.trim()) s.disabled = true;
+      if (don) { const d = donation(); if (!d) don.disabled = true; else don.value = (d / 100).toFixed(2); }
       lines.forEach((l) => { if (!val(l)) input(l).disabled = true; });
     });
   });

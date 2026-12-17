@@ -137,6 +137,18 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   a smaller gift gets as many tickets as it covers), issues tickets and emails the link to `/tickets/<token>`. Each delivery logs what it did (`wrangler tail` shows e.g. "givebutter webhook: not a ticket campaign"). GiveButter's thank-you / redirect URL is `<site>/tickets/latest` (goes to the buyer's order via the `wb_order` cookie). Refunds are done in GiveButter; its refund webhook voids the tickets (a partial refund voids only what it no longer
   covers, unused tickets first; each refund counts once, migration `0007_ticket_refunds.sql`).
   A student's share link `/events/<slug>?seller=<code>` credits the sale to them.
+  **Additional donation** (Bobbie, Dec 17, 2026): a "$" box in the buy box under the seller code (separator line); the total and the
+  Check out button include it ("Check out · $34.00", note "Tickets $24 + donation $10"); checkout lists "Additional donation"; the order's
+  `amount` is tickets + donation (no column: `donationOf()`), editors see "incl. $10 donation". Up to $5,000 (`parseDonation`); a bad one is
+  left off and said so. Paying MORE than the order is never refunded (it's a gift to the band).
+  **Short payments** (Bobbie, Dec 17, 2026): paying less than the tickets gives the tickets the money covers (dearest first) and
+  keeps the rest in `ticket_orders.short` (JSON items, migration `0012_order_short.sql`); the order page and email say "You paid $15,
+  which covers 3 of your 4 tickets" with a "Pay the $5 left" GiveButter link (same token); that payment (`topUpOrder`, one batch, once per
+  GiveButter id via `ticket_gb_ids`) adds the missing tickets to the same order. Editors see "Paid $15 of $20 · 1 ticket short".
+  **One waiting order per buyer** (Bobbie, Dec 17, 2026): checking out again with the same email for the same event (any device) updates
+  the unpaid order (tickets, amount, name, phone; seller kept if none given) and keeps its token, so a payment for the older version
+  still finds it and gets what the money covers. Editors can **Delete** a waiting order (`tix-order-delete`, only pending with no tickets;
+  the confirm says a later payment wouldn't issue tickets automatically).
   **Waiting for payment** (Bobbie, Dec 17, 2026): pending online orders are listed for editors at the top of the Online orders tab
   (buyer, email/phone, what they ordered, seller, when they started, amount, "Check GiveButter"), the tab says "· N waiting" and the
   overview has a one-line note, so editors can contact a buyer whose payment never came through (`listPendingOrders`).

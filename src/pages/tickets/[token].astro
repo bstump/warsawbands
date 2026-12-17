@@ -5,7 +5,7 @@ import Layout from '../../layouts/Layout.astro';
 import Header from '../../components/Header.astro';
 import '../../styles/tickets.css';
 import { icon } from '../../lib/icons';
-import { getOrder, orderTickets, getTicketEvent, listTypes, parseItems, mix, money, no4, showCode, qrSvg, stamp, payUrl } from '../../lib/tickets';
+import { getOrder, orderTickets, getTicketEvent, listTypes, parseItems, mix, money, no4, showCode, qrSvg, stamp, payUrl, donationOf, shortOf } from '../../lib/tickets';
 import { fmtShort, fmtDow, fmtTime } from '../../lib/format';
 
 const token = Astro.params.token!;
@@ -23,6 +23,10 @@ const kinds = mix(tix.map((t) => t.type_name));
 const names = new Map((await listTypes(o.event_id, true)).map((t) => [t.id, t.name]));
 const ordered = parseItems(o).map((i) => `${i.q} × ${names.get(i.t) ?? 'ticket'}`).join(' · ') || `${o.qty} × ticket`;
 const first = o.name.split(/\s+/)[0];
+const gift = donationOf(o); // an additional donation (or more than the tickets cost)
+// Paid short: tickets still owed, and a GiveButter link for the rest (same order token, so it lands on this order).
+const owe = o.status === 'paid' ? shortOf(o) : { items: [], qty: 0, amount: 0 };
+const payRest = owe.qty && e.gb_url ? payUrl(e.gb_url, o.token, owe.amount) : '';
 const go = Astro.url.searchParams.get('go') === '1' && o.status === 'pending';
 const when = `${fmtDow(e.date)}, ${fmtShort(e.date)}${e.time && !e.time_tbd ? ` · ${fmtTime(e.time, 0)}` : ''}`;
 const pay = e.gb_url && o.status === 'pending' ? payUrl(e.gb_url, o.token, o.amount) : '';
@@ -31,7 +35,12 @@ const pay = e.gb_url && o.status === 'pending' ? payUrl(e.gb_url, o.token, o.amo
   <section class="block b-orange tx-noprint" style="border-bottom:3px solid var(--ink)"><Header active="events" /></section>
   <div class="tx tx-narrow" data-order={o.token} data-status={o.status} data-gb={pay} data-go={go ? '1' : ''}>
     {o.status === 'paid' && <>
-      <div class="tx-ok tx-noprint"><Fragment set:html={icon('check', 26, '#fff', 3)} /><span><strong>You’re all set, {first}!</strong><span>{kinds || `${tix.length} ${tix.length === 1 ? 'ticket' : 'tickets'}`} · {money(o.amount)} paid · sent to {o.email}</span></span></div>
+      <div class="tx-ok tx-noprint"><Fragment set:html={icon('check', 26, '#fff', 3)} /><span><strong>You’re all set, {first}!</strong><span>{kinds || `${tix.length} ${tix.length === 1 ? 'ticket' : 'tickets'}`} · {money(o.amount)} paid{gift > 0 && ` (includes a ${money(gift)} donation, thank you!)`} · sent to {o.email}</span></span></div>
+      {owe.qty > 0 && <div class="tx-short tx-noprint" data-short>
+        <strong>You paid {money(o.amount)}, which covers {tix.length} of your {tix.length + owe.qty} tickets.</strong>
+        <span>To get the {owe.qty === 1 ? 'last one' : `other ${owe.qty}`}, pay the {money(owe.amount)} left. {owe.qty === 1 ? 'It’s' : 'They’re'} added here and emailed to you as soon as GiveButter confirms.</span>
+        {payRest && <a class="tx-btn ink full" href={payRest} data-pay-rest><Fragment set:html={icon('lock', 18, '#fbefc4')} />Pay the {money(owe.amount)} left</a>}
+      </div>}
       <h1 class="tx-display" style="font-size:34px;margin-top:18px">Show these at the door</h1>
       <p class="tx-print-only" style="margin:6px 0 0;font-weight:700">{e.title} · {when} · {e.location || `${e.city}, ${e.state}`} · {o.name}</p>
       {tix.map((t, i) => (
@@ -49,10 +58,10 @@ const pay = e.gb_url && o.status === 'pending' ? payUrl(e.gb_url, o.token, o.amo
     {o.status === 'pending' && <>
       <h1 class="tx-display" style="font-size:44px">{go ? 'Off to GiveButter…' : 'Waiting for payment'}</h1>
       <div class="tx-card" style="margin-top:16px">
-        <strong style="display:block">{ordered} · {money(o.amount)}</strong>
+        <strong style="display:block">{ordered}{gift > 0 && ` · ${money(gift)} donation`} · {money(o.amount)}</strong>
         <span style="font-size:14px;color:#5a4b3c">{o.name} · {o.email}</span>
       </div>
-      <p style="font-size:15px;line-height:1.5;margin-top:16px">On GiveButter, give <strong>{money(o.amount)}</strong> once (it’s filled in for you) for your {o.qty} {o.qty === 1 ? 'ticket' : 'tickets'}. As soon as GiveButter confirms, your tickets show up here and are emailed to <strong>{o.email}</strong>.</p>
+      <p style="font-size:15px;line-height:1.5;margin-top:16px">On GiveButter, give <strong>{money(o.amount)}</strong> once (it’s filled in for you) for your {o.qty} {o.qty === 1 ? 'ticket' : 'tickets'}{gift > 0 && ` and your ${money(gift)} donation`}. As soon as GiveButter confirms, your tickets show up here and are emailed to <strong>{o.email}</strong>.</p>
       <div style="margin-top:14px"><a class="tx-btn ink lg full" href={pay || '#'} data-gb-link><Fragment set:html={icon('lock', 18, '#fbefc4')} />Pay {money(o.amount)} on GiveButter</a></div>
       <p class="tx-fine" data-wait>Already paid? This page checks every few seconds.</p>
     </>}

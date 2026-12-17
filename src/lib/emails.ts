@@ -166,6 +166,7 @@ interface TicketsMail {
   tickets: { no: string; code: string; qr: string; type?: string }[];  // qr = image URL; type = "Adult · $12"
   total: string;
   kinds?: string;       // "2 Adult · 2 Child" when the order has more than one type
+  short?: string;       // "You paid $15, which covers 3 of your 4 tickets. Pay the $5 left …" (a short payment)
 }
 
 export function ticketsEmail(m: TicketsMail) {
@@ -182,6 +183,7 @@ ${t.type ? `<p style="margin:6px 0 0"><span style="display:inline-block;backgrou
     origin: m.origin, title: subject, preview: `${n} ${n === 1 ? 'ticket' : 'tickets'} for ${m.event} · ${m.when}`,
     badge: 'Tickets', kicker: `You’re all set, ${first}!`, headline: m.event, headlineSize: m.event.length > 16 ? 44 : 60,
     body: `<p style="margin:0;font-size:18px;line-height:1.5"><b>${m.kinds ? esc(m.kinds) : `${n} ${n === 1 ? 'ticket' : 'tickets'}`}</b> &middot; ${esc(m.total)} paid<br>${esc(m.when)}<br>${esc(m.where)}</p>
+${m.short ? `<p style="margin:18px 0 0;background:#fff3d6;border:2px solid #111111;border-radius:14px;padding:12px 14px;font-size:15px;line-height:1.5"><b>${esc(m.short)}</b> <a href="${esc(m.link)}" style="color:#111111;font-weight:800">Pay the rest &rarr;</a></p>` : ''}
 <p style="${LABEL};margin-top:22px">Show these at the door</p>
 ${rows}
 <table role="presentation" cellpadding="0" cellspacing="0" border="0" align="center" style="margin:26px auto 0"><tr>
@@ -191,6 +193,6 @@ ${rows}
 <p style="margin:16px 0 0;text-align:center;font-size:14px;color:#555555">Each person can show their own ticket, or one phone can show them all. A screenshot works too.</p>`,
     footer: `Thanks for supporting the Warsaw Community High School Bands!<br><span style="color:#bbbbbb">Keep this email: it has your tickets. ${esc(new URL(m.origin).host)}</span>`,
   });
-  const text = `You’re all set, ${first}!\n\n${m.kinds || `${n} ${n === 1 ? 'ticket' : 'tickets'}`} for ${m.event} · ${m.total} paid\n${m.when}\n${m.where}\n\n${m.tickets.map((t, i) => `Ticket ${i + 1} of ${n}: ${t.code} (No. ${t.no}${t.type ? `, ${t.type}` : ''})`).join('\n')}\n\nOpen or print your tickets: ${m.link}\n\nShow them at the door on your phone or printed.`;
+  const text = `You’re all set, ${first}!\n\n${m.kinds || `${n} ${n === 1 ? 'ticket' : 'tickets'}`} for ${m.event} · ${m.total} paid\n${m.when}\n${m.where}\n\n${m.short ? `${m.short} Pay the rest: ${m.link}\n\n` : ''}${m.tickets.map((t, i) => `Ticket ${i + 1} of ${n}: ${t.code} (No. ${t.no}${t.type ? `, ${t.type}` : ''})`).join('\n')}\n\nOpen or print your tickets: ${m.link}\n\nShow them at the door on your phone or printed.`;
   return { subject, html, text };
 }

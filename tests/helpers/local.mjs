@@ -71,8 +71,17 @@ export function devVar(name) {
 
 let started = false;
 /** Make sure the test server is up (starts it if it isn't, and stops it in stopServer). */
+// True when a file in migrations/ isn't in the test database yet (cheap: reads the d1_migrations table).
+function migrationsPending() {
+  try {
+    const done = new Set(open().prepare('SELECT name FROM d1_migrations').all().map((r) => r.name));
+    return readdirSync(join(ROOT, 'migrations')).some((f) => f.endsWith('.sql') && !done.has(f));
+  } catch { return true; }
+}
+
 export async function startServer() {
-  if (await up()) return;
+  // A new migration is applied even when the test server is already running (it shares the database file).
+  if (await up()) { if (migrationsPending()) migrateTestDb(); return; }
   migrateTestDb();
   const log = openSync(join(STATE, 'server.log'), 'w');
   const child = spawn('npx', ['astro', 'dev', '--port', String(PORT), '--ignore-lock'], {

@@ -211,6 +211,13 @@ function init(root: HTMLElement) {
     b.disabled = false;
   }));
 
+  /* delete a waiting order (Bobbie, Dec 17, 2026) */
+  root.querySelectorAll<HTMLButtonElement>('[data-order-delete]').forEach((b) => b.addEventListener('click', async () => {
+    if (!confirm(`Delete ${b.dataset.name}’s order? It hasn’t been paid. If they pay it later anyway, no tickets are issued automatically: check GiveButter and add them by hand.`)) return;
+    b.disabled = true;
+    try { await api('tix-order-delete', { order: Number(b.dataset.orderDelete) }); toast('Order deleted'); reload(); } catch (e) { toast((e as Error).message, true); b.disabled = false; }
+  }));
+
   /* ⋯ menu */
   let menu: HTMLElement | null = null;
   const closeMenu = () => { menu?.remove(); menu = null; };

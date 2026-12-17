@@ -14,7 +14,7 @@
  */
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
-import { fulfillOrder, refundOrder, linkGbIds, studentByCode, nowSql, listTypes, coverItems, parseItems, soldOnline } from '../../lib/tickets';
+import { fulfillOrder, refundOrder, linkGbIds, studentByCode, nowSql, listTypes, coverItems, parseItems, soldOnline, minusItems, topUpOrder } from '../../lib/tickets';
 import { sendTicketEmail } from '../../lib/ticket-mail';
 
 const DB = () => env.DB;
@@ -80,7 +80,7 @@ export const POST: APIRoute = async ({ request, url }) => {
   const tx = body.data as Tx;
   const tid = String(tx.id);
   if (!tid || tid === 'undefined') return new Response('Bad request', { status: 400 });
-  if (await DB().prepare('SELECT 1 FROM ticket_orders WHERE gb_tid = ?').bind(tid).first()) return ok('already done');
+  if (await DB().prepare('SELECT 1 FROM ticket_orders WHERE gb_tid = ?1 UNION SELECT 1 FROM ticket_gb_ids WHERE gb_id = ?1').bind(tid).first()) return ok('already done');
   // One campaign can serve many events: look at every event that uses it. GiveButter sends the campaign's short code
   // ("UH6JD1"); the event keeps the last part of the campaign link, which is the code itself or a name ending in
   // "-<code>" ("fish-fry-2026-test-uh6jd1"). Either matches, any case.
@@ -102,6 +102,15 @@ export const POST: APIRoute = async ({ request, url }) => {
   let order = /^[0-9a-f]{32}$/.test(token)
     ? await DB().prepare(`SELECT id, event_id, qty, amount, items FROM ticket_orders WHERE ${inEvents} AND token = ? AND status = 'pending'`).bind(...evIds, token).first<P>()
     : null;
+  // The rest of a short payment: the order is already paid and still owes tickets (paid with its "Pay the rest" link).
+  if (!order && /^[0-9a-f]{32}$/.test(token)) {
+    const owing = await DB().prepare(`SELECT id FROM ticket_orders WHERE ${inEvents} AND token = ? AND status = 'paid' AND short IS NOT NULL`).bind(...evIds, token).first<{ id: number }>();
+    if (owing) {
+      const r = await topUpOrder(owing.id, tid, paid);
+      if (r.status === 'ok' && r.issued) { const o = await DB().prepare('SELECT token, email FROM ticket_orders WHERE id = ?').bind(owing.id).first<{ token: string; email: string }>(); if (o?.email) await sendTicketEmail(o.token, url.origin); }
+      return ok(r.status === 'ok' ? `topped up: ${r.issued} more` : r.status);
+    }
+  }
   // 2. Otherwise the buyer's newest pending order with the same email (same number of tickets first, if GiveButter says).
   if (!order && email) {
     const { results: pending } = await DB().prepare(`SELECT id, event_id, qty, amount, items FROM ticket_orders WHERE ${inEvents} AND status = 'pending' AND lower(email) = ? AND created_at >= datetime('now', '-3 days') ORDER BY id DESC`)
@@ -118,7 +127,9 @@ export const POST: APIRoute = async ({ request, url }) => {
     const n = items.reduce((k, i) => k + i.q, 0);
     if (want.length && !n) return ok('payment too small for a ticket');
     if (want.length && (n !== order.qty || paid !== order.amount)) {
-      await DB().prepare('UPDATE ticket_orders SET qty = ?, amount = ?, items = ? WHERE id = ?').bind(n, paid, JSON.stringify(items), order.id).run();
+      // Tickets the money didn't cover are kept as owed, so the buyer can pay the rest (Bobbie, Dec 17, 2026).
+      const owed = minusItems(want, items);
+      await DB().prepare('UPDATE ticket_orders SET qty = ?, amount = ?, items = ?, short = ? WHERE id = ?').bind(n, paid, JSON.stringify(items), owed.length ? JSON.stringify(owed) : null, order.id).run();
     }
   }
   if (!orderId) {

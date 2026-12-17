@@ -148,6 +148,7 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
       case 'tix-block-reassign': await T.reassignBlock(Number(b.block), Number(b.student)); return json({ ok: true });
       case 'tix-block-takeback': return json({ ok: true, n: await T.takeBackUnsold(Number(b.block)) });
       case 'tix-block-void': await T.voidBlock(Number(b.block)); return json({ ok: true });
+      case 'tix-order-delete': try { await T.deletePendingOrder(Number(b.order)); } catch (x) { return fail((x as Error).message); } return json({ ok: true });
       case 'tix-resend': {
         const o = await DB().prepare('SELECT token FROM ticket_orders WHERE id = ?').bind(Number(b.order)).first<{ token: string }>();
         if (!o) return fail('That order is gone.', 404);

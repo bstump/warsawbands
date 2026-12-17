@@ -34,6 +34,8 @@ export type Item = { t: number; q: number; p: number };
 export interface Order {
   id: number; event_id: number; token: string; name: string; email: string; phone: string; qty: number; amount: number;
   seller_id: number | null; status: 'pending' | 'paid' | 'refunded'; gb_tid: string | null; created_at: string; paid_at: string | null; refunded: number; items: string;
+  /** Tickets still owed after a payment that didn't cover them all (JSON like items), or null. */
+  short?: string | null;
 }
 
 /* ---------- formatting ---------- */
@@ -475,23 +477,73 @@ export function pickQty(get: (k: string) => string | null, priced: TicketType[])
   for (const t of priced) out[t.id] = Math.max(0, Math.min(20, Math.round(Number(get(`q${t.id}`)) || 0)));
   return out;
 }
-export async function createOrder(eventId: number, o: { name: string; email: string; phone: string; qty: Record<number, number>; seller?: string }) {
+/** The most a buyer can add as a donation at checkout, in cents ($5,000). */
+export const MAX_DONATION = 500000;
+/** A donation typed by the buyer ("10", "$10.50", "1,000") in cents: 0 when blank; null when it isn't a usable amount. */
+export function parseDonation(v: unknown): number | null {
+  const s = String(v ?? '').replace(/[$,\s]/g, '');
+  if (!s) return 0;
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
+  const c = Math.round(Number(s) * 100);
+  return c <= MAX_DONATION ? c : null;
+}
+/** Tickets still owed on an order after a short payment, and what they cost (Bobbie, Dec 17, 2026). */
+export const shortOf = (o: Pick<Order, 'short'>) => {
+  const items = parseItems({ items: o.short ?? '' });
+  return { items, qty: items.reduce((n, i) => n + i.q, 0), amount: items.reduce((n, i) => n + i.q * i.p, 0) };
+};
+/** `want` minus `got`, by type and price: the tickets a payment didn't cover. */
+export function minusItems(want: Item[], got: Item[]) {
+  const left = got.map((g) => ({ ...g }));
+  const out: Item[] = [];
+  for (const w of want) {
+    let q = w.q;
+    for (const g of left) if (g.t === w.t && g.p === w.p && g.q > 0 && q > 0) { const k = Math.min(g.q, q); g.q -= k; q -= k; }
+    if (q > 0) out.push({ ...w, q });
+  }
+  return out;
+}
+/** `a` plus `b`, merged by type and price. */
+export function plusItems(a: Item[], b: Item[]) {
+  const out = a.map((x) => ({ ...x }));
+  for (const y of b) { const o = out.find((x) => x.t === y.t && x.p === y.p); if (o) o.q += y.q; else out.push({ ...y }); }
+  return out;
+}
+/** What an order gives on top of its tickets (an additional donation, or more than the tickets cost). */
+export const donationOf = (o: Pick<Order, 'items' | 'amount'>) => {
+  const items = parseItems(o);
+  return items.length ? Math.max(0, o.amount - items.reduce((n, i) => n + i.q * i.p, 0)) : 0;
+};
+export async function createOrder(eventId: number, o: { name: string; email: string; phone: string; qty: Record<number, number>; seller?: string; donation?: number }) {
   const e = await getTicketEvent(eventId);
   if (!e) throw new Error('Event not found.');
   const st = await onlineStatus(e);
   if (!st.open) throw new Error(st.soldOut ? 'Sorry, this event is sold out.' : 'Online ticket sales are closed for this event.');
   const name = o.name.trim().slice(0, 120), email = o.email.trim().toLowerCase().slice(0, 160), phone = o.phone.trim().slice(0, 40);
   const items: Item[] = st.priced.map((t) => ({ t: t.id, q: Math.max(0, Math.round(Number(o.qty[t.id] ?? 0))), p: t.price })).filter((i) => i.q > 0);
-  const qty = items.reduce((n, i) => n + i.q, 0), amount = items.reduce((n, i) => n + i.q * i.p, 0);
+  // The order's amount is the tickets plus any additional donation (Bobbie, Dec 17, 2026); donationOf() gets it back.
+  const donation = o.donation ?? 0;
+  if (!(Number.isInteger(donation) && donation >= 0 && donation <= MAX_DONATION)) throw new Error('Check the donation amount (up to $5,000), or leave it blank.');
+  const qty = items.reduce((n, i) => n + i.q, 0), amount = items.reduce((n, i) => n + i.q * i.p, 0) + donation;
   if (!name) throw new Error('Add your name.');
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('Check your email address. Your tickets are sent there.');
   if (!(qty >= 1 && qty <= 20)) throw new Error('Pick 1 to 20 tickets.');
   if (st.left !== null && qty > st.left) throw new Error(`Only ${st.left} tickets are left.`);
   const seller = o.seller ? await studentByCode(o.seller) : null;
+  // One waiting order per buyer per event (Bobbie, Dec 17, 2026): if this email already has an unpaid order for the
+  // event (from any device), it becomes this order (new tickets, amount, name, phone; the seller stays if none is given
+  // now) and keeps its token, so a payment for the older version still finds it and gets the tickets the money covers.
+  const prev = await DB().prepare("SELECT id, token FROM ticket_orders WHERE event_id = ? AND email = ? AND status = 'pending' AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.order_id = ticket_orders.id) ORDER BY created_at DESC, id DESC LIMIT 1")
+    .bind(eventId, email).first<{ id: number; token: string }>();
+  if (prev) {
+    const r = await DB().prepare("UPDATE ticket_orders SET name = ?, phone = ?, qty = ?, amount = ?, seller_id = COALESCE(?, seller_id), items = ?, created_at = datetime('now') WHERE id = ? AND status = 'pending'")
+      .bind(name, phone, qty, amount, seller?.id ?? null, JSON.stringify(items), prev.id).run();
+    if (r.meta.changes) return { token: prev.token, gbUrl: payUrl(e.gb_url!, prev.token, amount), reused: true };
+  }
   const token = crypto.randomUUID().replace(/-/g, '');
   await DB().prepare('INSERT INTO ticket_orders (event_id, token, name, email, phone, qty, amount, seller_id, items) VALUES (?,?,?,?,?,?,?,?,?)')
     .bind(eventId, token, name, email, phone, qty, amount, seller?.id ?? null, JSON.stringify(items)).run();
-  return { token, gbUrl: payUrl(e.gb_url!, token, amount) };
+  return { token, gbUrl: payUrl(e.gb_url!, token, amount), reused: false };
 }
 /** The GiveButter donation link for one order: the amount is filled in, and the order token rides along as utm_content
  *  (GiveButter passes UTM values back in the webhook, which is how the payment finds its order). */
@@ -537,6 +589,40 @@ export async function fulfillOrder(orderId: number, gbTid: string | null) {
       const [flip] = await DB().batch(batch());
       // `issued`: this call is the one that marked it paid (so it alone sends the tickets email).
       return { ...o, status: 'paid' as const, paid_at: t, issued: (flip.meta.changes ?? 0) > 0 };
+    } catch (err) { if (attempt >= 3 || !/UNIQUE[^]*tickets\.code/i.test(String(err))) throw err; }
+  }
+}
+/**
+ * A second payment for an order that was paid short (same order token): issues the tickets it covers from the ones
+ * still owed, adds the money to the order, and keeps what's still owed (Bobbie, Dec 17, 2026). One batch: the order
+ * changes only if this GiveButter payment isn't recorded yet, and each ticket insert only runs while the order has
+ * fewer tickets than it should, so a repeated delivery adds nothing. Returns how many tickets it issued.
+ */
+export async function topUpOrder(orderId: number, gbTid: string, paid: number) {
+  const o = await DB().prepare('SELECT * FROM ticket_orders WHERE id = ?').bind(orderId).first<Order>();
+  if (!o || o.status !== 'paid') return { status: 'not paid' as const, issued: 0 };
+  const owed = shortOf(o).items;
+  if (!owed.length) return { status: 'nothing owed' as const, issued: 0 };
+  const add = coverItems(owed, paid);
+  const still = minusItems(owed, add);
+  const have = (await DB().prepare('SELECT COUNT(*) AS n FROM tickets WHERE order_id = ?').bind(o.id).first<{ n: number }>())?.n ?? 0;
+  const each = add.flatMap((it) => Array<Item>(it.q).fill(it));
+  const t = nowSql();
+  const notYet = 'NOT EXISTS (SELECT 1 FROM ticket_gb_ids WHERE gb_id = ?) AND COALESCE(gb_tid, \'\') != ?';
+  const batch = () => [
+    DB().prepare(`UPDATE ticket_orders SET amount = amount + ?, qty = qty + ?, items = ?, short = ? WHERE id = ? AND ${notYet}`)
+      .bind(paid, each.length, JSON.stringify(plusItems(parseItems(o), add)), still.length ? JSON.stringify(still) : null, o.id, gbTid, gbTid),
+    ...each.map((it, i) => DB().prepare(`INSERT INTO tickets (event_id, no, code, order_id, seller_id, buyer_name, buyer_contact, paid_by, sold_at, issued_at, type_id, price)
+        SELECT ?, (SELECT COALESCE(MAX(no), 0) + 1 FROM tickets WHERE event_id = ?), ?, ?, ?, ?, ?, 'card', ?, ?, ?, ?
+        WHERE (SELECT COUNT(*) FROM tickets WHERE order_id = ?) < ?`)
+      .bind(o.event_id, o.event_id, randomCode(), o.id, o.seller_id, o.name, o.phone || o.email, t, t, it.t || null, it.p, o.id, have + i + 1)),
+    DB().prepare('INSERT OR IGNORE INTO ticket_gb_ids (gb_id, order_id) VALUES (?, ?)').bind(gbTid, o.id),
+  ];
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const [upd] = await DB().batch(batch());
+      if (!(upd.meta.changes ?? 0)) return { status: 'already' as const, issued: 0 };
+      return { status: 'ok' as const, issued: each.length };
     } catch (err) { if (attempt >= 3 || !/UNIQUE[^]*tickets\.code/i.test(String(err))) throw err; }
   }
 }
@@ -658,6 +744,13 @@ async function mixBy(eventId: number, col: 'block_id' | 'order_id') {
 }
 /** Online orders still waiting for GiveButter to confirm the payment (Bobbie, Dec 17, 2026: editors see them, so they
  *  can contact the buyer if a payment never comes through). Newest first; `ordered` is "1 × Adult · 2 × Child". */
+/** Delete an online order that's still waiting for payment (Bobbie, Dec 17, 2026). Only a pending order with no
+ *  tickets; anything else is refused and nothing changes. */
+export async function deletePendingOrder(orderId: number) {
+  const r = await DB().prepare("DELETE FROM ticket_orders WHERE id = ? AND status = 'pending' AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.order_id = ticket_orders.id)")
+    .bind(orderId).run();
+  if (!r.meta.changes) throw new Error('Only an order still waiting for payment can be deleted.');
+}
 export async function listPendingOrders(eventId: number) {
   const [{ results }, types] = await Promise.all([
     DB().prepare(`SELECT o.*, s.name AS seller FROM ticket_orders o LEFT JOIN students s ON s.id = o.seller_id

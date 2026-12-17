@@ -307,6 +307,7 @@ test('checkout: a pending order with the right count, amount, items, buyer and s
   assert.deepEqual({ ...order, id: 0, created_at: 0 }, {
     id: 0, event_id: f.event.id, token, name: 'Pat Buyer', email: email.toLowerCase(), phone: '574-555-0100', qty: 3, amount: 3000,
     seller_id: seller.id, status: 'pending', gb_tid: null, created_at: 0, paid_at: null, refunded: 0,
+    short: null,
     items: JSON.stringify([{ t: adult.id, q: 2, p: 1200 }, { t: child.id, q: 1, p: 600 }]),
   });
   assert.deepEqual(tix, tixBefore, 'no tickets yet');
