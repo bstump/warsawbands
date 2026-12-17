@@ -184,7 +184,16 @@ export function mix(names: (string | null | undefined)[], always = false) {
   if (!always && m.size < 2) return '';
   return [...m].map(([n, q]) => `${q} ${n}`).join(' · ');
 }
-/** Save the whole list of types from the editor (in order). Types left out are deleted, or hidden if tickets use them. */
+/** Ticket types of an event with sales: a sold ticket (paper or online, voided later or not) or a paid or refunded
+ *  online order that includes it. These can't be removed. */
+export async function typesWithSales(eventId: number) {
+  const { results } = await DB().prepare(`SELECT type_id AS id FROM tickets WHERE event_id = ?1 AND type_id IS NOT NULL AND sold_at IS NOT NULL
+    UNION SELECT CAST(json_extract(j.value, '$.t') AS INTEGER) FROM ticket_orders o, json_each(o.items) j
+    WHERE o.event_id = ?1 AND o.status IN ('paid', 'refunded')`).bind(eventId).all<{ id: number }>();
+  return new Set(results.map((r) => Number(r.id)));
+}
+/** Save the whole list of types from the editor (in order). Types left out are deleted, or hidden if tickets use them;
+ *  one with sales can't be left out. */
 export async function saveTypes(eventId: number, rows: { id?: number | null; name: string; note?: string; price: number; online?: boolean }[]) {
   if (!rows.length) throw new Error('Keep at least one ticket type.');
   if (rows.length > MAX_TYPES) throw new Error(`Up to ${MAX_TYPES} ticket types fit on a printed ticket.`);
@@ -203,7 +212,12 @@ export async function saveTypes(eventId: number, rows: { id?: number | null; nam
     if (r.id && have.some((h) => h.id === r.id)) stmts.push(DB().prepare('UPDATE ticket_types SET name = ?, note = ?, price = ?, online = ?, sort = ?, active = 1 WHERE id = ? AND event_id = ?').bind(r.name, r.note, r.price, r.online, i, r.id, eventId));
     else stmts.push(DB().prepare('INSERT INTO ticket_types (event_id, name, note, price, online, sort) VALUES (?,?,?,?,?,?)').bind(eventId, r.name, r.note, r.price, r.online, i));
   }
-  for (const h of have.filter((h) => h.active && !clean.some((r) => r.id === h.id))) {
+  // A type with sales can't be removed (Bobbie, Dec 17, 2026): its sold tickets and orders need it.
+  const sold = await typesWithSales(eventId);
+  const gone = have.filter((h) => h.active && !clean.some((r) => r.id === h.id));
+  const blocked = gone.find((h) => sold.has(h.id));
+  if (blocked) throw new Error(`${blocked.name} has sales, so it can’t be removed.`);
+  for (const h of gone) {
     const used = await DB().prepare(`SELECT 1 FROM tickets WHERE type_id = ?1 UNION SELECT 1 FROM ticket_orders o, json_each(o.items) j
       WHERE o.event_id = ?2 AND json_extract(j.value, '$.t') = ?1 LIMIT 1`).bind(h.id, eventId).first();
     stmts.push(used ? DB().prepare('UPDATE ticket_types SET active = 0 WHERE id = ?').bind(h.id) : DB().prepare('DELETE FROM ticket_types WHERE id = ?').bind(h.id));
@@ -325,13 +339,22 @@ export async function makeBlocks(eventId: number, studentIds: number[], perOrMix
   }
 }
 export async function reassignBlock(blockId: number, studentId: number) {
+  await needsOpenTickets(blockId, 'reassigned');
   await DB().batch([
     DB().prepare('UPDATE ticket_blocks SET student_id = ? WHERE id = ?').bind(studentId, blockId),
     DB().prepare('UPDATE tickets SET seller_id = ? WHERE block_id = ?').bind(studentId, blockId),
   ]);
 }
+/** Throws when every ticket in the block is sold or void: there's nothing to reassign or take back. */
+async function needsOpenTickets(blockId: number, what: string) {
+  const b = await DB().prepare(`SELECT b.letter, (SELECT COUNT(*) FROM tickets t WHERE t.block_id = b.id AND t.void = 0 AND t.sold_at IS NULL) AS open
+    FROM ticket_blocks b WHERE b.id = ?`).bind(blockId).first<{ letter: string; open: number }>();
+  if (!b) throw new Error('That block is gone. Reload the page and try again.');
+  if (!b.open) throw new Error(`Every ticket in block ${b.letter} is sold or void, so it can’t be ${what}.`);
+}
 /** The student hands back the tickets they didn't sell: those can't be used at the door any more. */
 export async function takeBackUnsold(blockId: number) {
+  await needsOpenTickets(blockId, 'taken back');
   // A ticket already scanned at the door was used, so it isn't taken back (its sale can still be recorded).
   const r = await DB().prepare('UPDATE tickets SET void = 1 WHERE block_id = ? AND sold_at IS NULL AND checked_in_at IS NULL AND void = 0').bind(blockId).run();
   return r.meta.changes ?? 0;

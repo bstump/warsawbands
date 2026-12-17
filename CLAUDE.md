@@ -124,7 +124,8 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   and the left column prints upside down so its stubs land in the left margin (mockup row "Proposal — ticket stub in the margin", Bobbie approved Dec 15, 2026).
   The print page's bar offers **All blocks together** (default; tickets run on, 10 a sheet, to save paper;
   each ticket still says who sells it) or **One block per page**; shown when printing more than one block, remembered in the `wb_print_layout` cookie (`?layout=`).
-  "Take back unsold tickets" leaves tickets already scanned at the door (they were used). Removing a student credited on
+  "Take back unsold tickets" leaves tickets already scanned at the door (they were used). When every ticket in a block is sold or void,
+  its ⋯ menu greys out "Reassign to another student" and "Take back unsold tickets" and the server refuses both (Bobbie, Dec 17, 2026). Removing a student credited on
   anything (tickets, blocks or an online order, even unpaid) hides them (`active = 0`) instead of deleting.
   Printing never reprints sold, checked-in or void tickets (Bobbie, Dec 17, 2026); a block's Print button is disabled when
   the block is void or every ticket is sold.
@@ -151,7 +152,8 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   each ticket gets its `type_id` and `price` when made, and the type is printed on it ("ADULT $12"). The Sales dialog
   shows the type instead of asking. Migration `0011_block_ticket_types.sql` made older untyped block tickets Adult.
   (Untyped tickets would still get tick boxes and the scanner's "which kind" question, but none are left.) Each ticket keeps the price it sold for (`tickets.price`); orders keep
-  `items` JSON. Each type has **Where it's sold**: Online + paper or Paper only (`ticket_types.online`, migration `0010_paper_only_types.sql`; mockup row "Proposal — paper-only ticket types", Bobbie approved) — e.g. Adult online, Child on paper. Paper-only types stay on printed tickets but are left out of the buy box, checkout and direct GiveButter buys; the buy box names them underneath ("… tickets are sold by band students and at the door"). Free types are always paper only (GiveButter needs an amount); `soldOnline()` in tickets.ts decides. An underpaid order gets the tickets the money
+  `items` JSON. A type with sales (a sold ticket, even voided later, or a paid/refunded online order) can't be removed: its × is
+  disabled and `saveTypes` refuses (Bobbie, Dec 17, 2026); one on unsold tickets or unpaid orders only is hidden, an unused one deleted. Each type has **Where it's sold**: Online + paper or Paper only (`ticket_types.online`, migration `0010_paper_only_types.sql`; mockup row "Proposal — paper-only ticket types", Bobbie approved) — e.g. Adult online, Child on paper. Paper-only types stay on printed tickets but are left out of the buy box, checkout and direct GiveButter buys; the buy box names them underneath ("… tickets are sold by band students and at the door"). Free types are always paper only (GiveButter needs an amount); `soldOnline()` in tickets.ts decides. An underpaid order gets the tickets the money
   covers, dearest first; a partial refund keeps checked-in tickets first. `events.tix_price`/`tix_name` are unused leftovers.
 - **Security:** seller codes (6 digits) are guarded by an exact D1 count of wrong tries (`guard_fails`, migration 0008:
   15 per visitor, 150 site-wide per 15 min) via `guardedStudentByCode`.

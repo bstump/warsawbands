@@ -2,12 +2,12 @@
 /* Editors only: the event's Tickets section (mockup "Event page · signed in · new Tickets section"). */
 import '../styles/tickets.css';
 import { icon } from '../lib/icons';
-import { ticketSummary, onlineNote, soldOnline, listBlocks, listOrders, listAllTickets, listStudents, listTypes, money, no4, ranges, stamp, showCode, shortName, MAX_TYPES, type TicketEvent } from '../lib/tickets';
+import { ticketSummary, onlineNote, soldOnline, listBlocks, listOrders, listAllTickets, listStudents, listTypes, typesWithSales, money, no4, ranges, stamp, showCode, shortName, MAX_TYPES, type TicketEvent } from '../lib/tickets';
 
 interface Props { event: TicketEvent }
 const { event: e } = Astro.props;
-const [sum, blocks, orders, all, students, note, types] = await Promise.all([
-  ticketSummary(e.id), listBlocks(e.id), listOrders(e.id), listAllTickets(e.id), listStudents(), onlineNote(e), listTypes(e.id),
+const [sum, blocks, orders, all, students, note, types, withSales] = await Promise.all([
+  ticketSummary(e.id), listBlocks(e.id), listOrders(e.id), listAllTickets(e.id), listStudents(), onlineNote(e), listTypes(e.id), typesWithSales(e.id),
 ]);
 const on = !!e.tix_on;
 const several = types.length > 1;
@@ -55,7 +55,7 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
             </span>
             <span class="sold">{soldOf.get(t.id) ?? 0}</span>
             <span class="tx-where-hint" data-where-hint>{!t.price ? 'Free tickets are always paper only (GiveButter needs an amount).' : !t.online ? 'Students sell these on paper tickets. The online tickets box says so.' : ''}</span>
-            <button type="button" class="tx-type-x" data-remove aria-label={`Remove ${t.name}`}><Fragment set:html={icon('close', 14, '#111', 2.6)} /></button>
+            <button type="button" class="tx-type-x" data-remove data-has-sales={withSales.has(t.id) ? '' : undefined} aria-label={`Remove ${t.name}`} title={withSales.has(t.id) ? `${t.name} has sales, so it can’t be removed` : undefined}><Fragment set:html={icon('close', 14, '#111', 2.6)} /></button>
           </div>
         ))}
       </div>
@@ -118,7 +118,7 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
                   ? <a class="tx-btn white xs" href={`${base}/tickets/print?block=${b.id}`} target="_blank"><Fragment set:html={icon('print', 15)} />Print</a>
                   : <button type="button" class="tx-btn white xs" disabled title={b.total ? 'Every ticket in this block is sold' : 'This block is void'}><Fragment set:html={icon('print', 15)} />Print</button>}
                 <button type="button" class="tx-btn white xs" data-sales={b.id}><Fragment set:html={icon('list', 15)} />Sales</button>
-                <button type="button" class="tx-more" data-menu={b.id} data-letter={b.letter} aria-label={`More for block ${b.letter}`}>⋯</button>
+                <button type="button" class="tx-more" data-menu={b.id} data-letter={b.letter} data-open={String(b.total - b.sold)} aria-label={`More for block ${b.letter}`}>⋯</button>
               </td>
             </tr>
           ))}

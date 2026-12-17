@@ -91,7 +91,8 @@ function init(root: HTMLElement) {
     const cents = (s: string) => { const n = Number(s.replace(/[$,\s]/g, '')); return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) : NaN; };
     const sync = () => {
       const rows = rowsOf();
-      rows.forEach((r) => (r.querySelector<HTMLButtonElement>('[data-remove]')!.disabled = rows.length < 2));
+      // The last type can't go, nor one with sales (its sold tickets and orders need it).
+      rows.forEach((r) => { const x = r.querySelector<HTMLButtonElement>('[data-remove]')!; x.disabled = rows.length < 2 || x.hasAttribute('data-has-sales'); });
       if (addBtn) addBtn.hidden = rows.length >= Number(addBtn.dataset.max || 6);
     };
     let saving: Promise<unknown> = Promise.resolve();
@@ -146,9 +147,8 @@ function init(root: HTMLElement) {
       r.querySelectorAll<HTMLInputElement>('input').forEach((i) => i.addEventListener('change', () => { where(r); saveTypes(); }));
       r.querySelector('[data-remove]')!.addEventListener('click', () => {
         const name = r.querySelector<HTMLInputElement>('[data-f=name]')!.value.trim() || 'this type';
-        const sold = Number(r.querySelector('.sold')?.textContent || 0);
-        if (!confirm(sold ? `Remove ${name}? The ${sold} sold stay ${name} tickets; it just can’t be picked any more.` : `Remove ${name}?`)) return;
-        r.remove(); sync(); saveTypes(sold > 0);
+        if (!confirm(`Remove ${name}?`)) return;
+        r.remove(); sync(); saveTypes(true);
       });
       const grip = r.querySelector<HTMLButtonElement>('[data-grip]')!;
       // Drag with a mouse or finger; arrow keys move it too.
@@ -186,7 +186,7 @@ function init(root: HTMLElement) {
       r.querySelector('[data-where-hint]')!.textContent = '';
       r.querySelector<HTMLInputElement>('[data-f=price]')!.placeholder = '$0.00';
       r.querySelector('.sold')!.textContent = '0';
-      r.querySelector('[data-remove]')!.setAttribute('aria-label', 'Remove this type');
+      const x = r.querySelector('[data-remove]')!; x.setAttribute('aria-label', 'Remove this type'); x.removeAttribute('data-has-sales'); x.removeAttribute('title');
       list.append(r); wire(r); sync();
       r.querySelector<HTMLInputElement>('[data-f=name]')!.focus();
     });
@@ -219,12 +219,15 @@ function init(root: HTMLElement) {
     ev.stopPropagation(); closeMenu();
     const id = Number(b.dataset.menu), letter = b.dataset.letter;
     menu = document.createElement('div'); menu.className = 'tx-menu'; menu.setAttribute('role', 'menu');
-    menu.innerHTML = `<button type="button" role="menuitem" data-m="reassign">Reassign to another student</button><button type="button" role="menuitem" data-m="takeback">Take back unsold tickets</button><button type="button" role="menuitem" class="danger" data-m="void">Void block ${esc(letter)}</button>`;
+    // Every ticket sold or void: nothing to reassign or take back (Bobbie, Dec 17, 2026).
+    const done = Number(b.dataset.open) === 0 ? ' disabled title="Every ticket in this block is sold or void"' : '';
+    menu.innerHTML = `<button type="button" role="menuitem" data-m="reassign"${done}>Reassign to another student</button><button type="button" role="menuitem" data-m="takeback"${done}>Take back unsold tickets</button><button type="button" role="menuitem" class="danger" data-m="void">Void block ${esc(letter)}</button>`;
     const r = b.getBoundingClientRect();
     menu.style.top = `${r.bottom + window.scrollY + 6}px`; menu.style.left = `${Math.max(8, r.right + window.scrollX - 240)}px`;
     document.body.append(menu);
     menu.addEventListener('click', async (e) => {
-      const m = (e.target as HTMLElement).closest<HTMLElement>('[data-m]')?.dataset.m; if (!m) return; closeMenu();
+      const it = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-m]'); if (!it || it.disabled) return;
+      const m = it.dataset.m; closeMenu();
       try {
         if (m === 'reassign') return reassign(id, letter!);
         if (m === 'takeback') {
@@ -237,7 +240,7 @@ function init(root: HTMLElement) {
         }
       } catch (x) { toast((x as Error).message, true); }
     });
-    menu.querySelector('button')?.focus();
+    menu.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
   }));
 
   /* dialogs */
