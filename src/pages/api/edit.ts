@@ -15,6 +15,8 @@ import { KINDS, getCalendarSettings, saveCalendarSettings, normalizeFeedUrl, syn
 import { sanitizeHtml } from '../../lib/sanitize';
 import { webUrl } from '../../lib/safe-url';
 import { getContacts, saveContacts } from '../../lib/contacts';
+import * as T from '../../lib/tickets';
+import { sendTicketEmail } from '../../lib/ticket-mail';
 
 const DB = () => env.DB;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -117,6 +119,51 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         }
         return json({ items, hidden });
       }
+
+      /* ---------- tickets (src/lib/tickets.ts) ---------- */
+      case 'tix-settings': {
+        const { event: ev, action: _a, ...rest } = b;
+        await T.saveTicketSettings(Number(ev), rest);
+        return json({ ok: true });
+      }
+      case 'tix-types': {
+        const types = await T.saveTypes(Number(b.event), (Array.isArray(b.types) ? b.types : []).map((r: any) => ({ id: r?.id ? Number(r.id) : null, name: String(r?.name ?? ''), note: String(r?.note ?? ''), price: Number(r?.price), online: r?.online !== false })));
+        return json({ ok: true, types });
+      }
+      case 'tix-blocks': {
+        // types: [{id, n}] = how many of each type per student (the older per: n = that many of the first type).
+        const mix = Array.isArray(b.types) ? b.types.map((m: any) => ({ type_id: Number(m?.id), n: Number(m?.n) })) : Number(b.per);
+        const ids = await T.makeBlocks(Number(b.event), (b.students ?? []).map(Number), mix);
+        return json({ ok: true, blocks: ids });
+      }
+      case 'tix-block': {
+        const block = await DB().prepare('SELECT b.*, s.name AS student FROM ticket_blocks b LEFT JOIN students s ON s.id = b.student_id WHERE b.id = ?').bind(Number(b.block)).first();
+        if (!block) return fail('That block is gone.', 404);
+        return json({ block, tickets: await T.blockTickets(Number(b.block)) });
+      }
+      case 'tix-block-sales': {
+        await T.saveBlockSales(Number(b.block), (b.rows ?? []).map((r: any) => ({ id: Number(r.id), sold: !!r.sold, name: String(r.name ?? ''), contact: String(r.contact ?? ''), paid_by: String(r.paid_by ?? 'cash'), type_id: r.type_id ? Number(r.type_id) : null })));
+        return json({ ok: true });
+      }
+      case 'tix-block-reassign': await T.reassignBlock(Number(b.block), Number(b.student)); return json({ ok: true });
+      case 'tix-block-takeback': return json({ ok: true, n: await T.takeBackUnsold(Number(b.block)) });
+      case 'tix-block-void': await T.voidBlock(Number(b.block)); return json({ ok: true });
+      case 'tix-resend': {
+        const o = await DB().prepare('SELECT token FROM ticket_orders WHERE id = ?').bind(Number(b.order)).first<{ token: string }>();
+        if (!o) return fail('That order is gone.', 404);
+        if (!(await sendTicketEmail(o.token, url.origin))) return fail('The email couldn’t be sent. Check that email sending is set up.');
+        return json({ ok: true });
+      }
+      case 'tix-students': return json({ students: await T.listStudents() });
+      case 'tix-student-add': return json({ ok: true, ...(await T.addStudent(String(b.name ?? ''))) });
+      case 'tix-student-import': {
+        const lines = String(b.text ?? '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 300);
+        for (const l of lines) await T.addStudent(l.split('\t')[0]);
+        return json({ ok: true, n: lines.length });
+      }
+      case 'tix-student-update': await T.updateStudent(Number(b.id), String(b.name ?? '')); return json({ ok: true });
+      case 'tix-student-code': return json({ ok: true, code: await T.newCodeFor(Number(b.id)) });
+      case 'tix-student-remove': await T.removeStudent(Number(b.id)); return json({ ok: true });
 
       /* ---------- add ---------- */
       case 'add': {

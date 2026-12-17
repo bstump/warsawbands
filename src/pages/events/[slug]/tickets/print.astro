@@ -1,0 +1,149 @@
+---
+/* Printed tickets (mockup "Printed tickets · Letter, 10 a page"). Editors only. ?block=1,2 or all blocks.
+   Laid out for Avery 5371 perforated business cards: 2 × 5 cards of 3.5″ × 2″, no gaps, 0.5″ top/bottom and 0.75″ side margins.
+   The side margins are perforated per card, so each card tears off with a 0.75″ stub: the stub gets the type and number,
+   sideways (mockup "Ticket stub in the margin"). The left column is printed upside down so its stubs land in the left margin. */
+import { getTicketEventBySlug, blockTickets, listBlocks, listTypes, markPrinted, no4, showCode, qrSvg, stamp, money } from '../../../../lib/tickets';
+import { fmtShort, fmtDow, fmtTime } from '../../../../lib/format';
+import { env } from 'cloudflare:workers';
+
+if (!Astro.locals.user) return Astro.redirect(`/admin/login?next=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}`);
+const e = await getTicketEventBySlug(Astro.params.slug!);
+if (!e) return Astro.rewrite('/404');
+const want = (Astro.url.searchParams.get('block') ?? '').split(',').map(Number).filter(Boolean);
+const picked = (await listBlocks(e.id)).filter((b) => !want.length || want.includes(b.id));
+// Only tickets still to sell are printed: sold, checked-in and void tickets are never reprinted, and a block with
+// none left (all sold, or voided) is left out.
+const left = new Map<number, Awaited<ReturnType<typeof blockTickets>>>();
+for (const b of picked) left.set(b.id, (await blockTickets(b.id)).filter((x) => !x.void && !x.sold_at && !x.checked_in_at));
+const blocks = picked.filter((b) => left.get(b.id)!.length);
+const skipped = picked.reduce((n, b) => n + b.total - left.get(b.id)!.length, 0);
+// Each paper ticket's type is set when its block is made and printed on it ("ADULT $12"). A ticket without a type
+// (made before types were fixed) still gets a box per type to tick; more than 4 types leaves no room for "Sold by".
+const types = await listTypes(e.id, true);
+const live = types.filter((t) => t.active);
+const typeOf = (id: number | null) => types.find((t) => t.id === id);
+const many = live.length > 4;
+// The stub says the ticket's type ("ADULT"), or "Ticket" when there's one type (or the ticket has none).
+const stubName = (id: number | null) => (live.length > 1 && typeOf(id)?.name) || 'Ticket';
+const host = e.id ? await env.DB.prepare('SELECT p.title FROM events ev JOIN pages p ON p.id = ev.page_id WHERE ev.id = ?').bind(e.id).first<{ title: string }>() : null;
+const hostName = `Warsaw ${host?.title ?? 'Bands'}`;
+const hostWords = hostName.split(' ');
+const hostLines = hostWords.length > 2 ? [hostWords.slice(0, 2).join(' '), hostWords.slice(2).join(' ')] : [hostName];
+const when = `${fmtDow(e.date)}, ${fmtShort(e.date)}${e.time && !e.time_tbd ? ` · ${fmtTime(e.time, 0)}` : ''}`;
+const where = e.location || `${e.city}, ${e.state}`;
+const titleSize = e.title.length <= 12 ? 34 : e.title.length <= 18 ? 27 : 22;
+// Layout: all blocks run on together to save paper ("together", the default), or each block starts a new page ("blocks").
+// The choice is remembered in a cookie, so "Print tickets" and the make dialog open the way it was last printed.
+const asked = Astro.url.searchParams.get('layout');
+if (asked === 'blocks' || asked === 'together') Astro.cookies.set('wb_print_layout', asked, { path: '/', maxAge: 60 * 60 * 24 * 365, sameSite: 'lax', httpOnly: true });
+// One block alone always gets the block heading (student, code, mix); there's no choice to make.
+const layout = blocks.length < 2 || (asked ?? Astro.cookies.get('wb_print_layout')?.value) === 'blocks' ? 'blocks' : 'together';
+const layoutUrl = (l: string) => { const u = new URL(Astro.url); u.searchParams.set('layout', l); return u.pathname + u.search; };
+type Tix = Awaited<ReturnType<typeof blockTickets>>[number] & { seller: string; letter: string };
+const pages: { head: string; tickets: Tix[] }[] = [];
+const all: Tix[] = [];
+for (const b of blocks) {
+  const t = left.get(b.id)!.map((x) => ({ ...x, seller: b.student ?? '', letter: b.letter }));
+  const code = b.student_code ? ` (${b.student_code.slice(0, 3)} ${b.student_code.slice(3)})` : '';
+  const mixText = live.length > 1 && b.mix ? ` · ${b.mix}` : '';
+  if (layout === 'together') all.push(...t);
+  else for (let i = 0; i < t.length; i += 10) pages.push({ head: `${e.title} · Block ${b.letter} · ${b.student ?? 'No student'}${code} · #${no4(b.first_no)}–${no4(b.last_no)}${mixText}`, tickets: t.slice(i, i + 10) });
+}
+for (let i = 0; i < all.length; i += 10) {
+  const t = all.slice(i, i + 10);
+  const letters = [...new Set(t.map((x) => x.letter))];
+  pages.push({ head: `${e.title} · ${letters.length > 1 ? 'Blocks' : 'Block'} ${letters.join(', ')} · #${no4(t[0].no)}–${no4(t[t.length - 1].no)}`, tickets: t });
+}
+await markPrinted(blocks.map((b) => b.id));
+---
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Tickets · {e.title}</title><meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  @page { size: letter; margin: 0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #ddd; font-family: Archivo, system-ui, sans-serif; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .bar { position: sticky; top: 0; background: #000; color: #fbefc4; padding: 12px 20px; display: flex; gap: 14px; align-items: center; font-weight: 700; z-index: 2; }
+  .bar button { font: 800 15px Archivo, sans-serif; padding: 10px 20px; border-radius: 999px; border: 2px solid #000; background: #e2571a; cursor: pointer; }
+  .lay { display: inline-flex; border: 2px solid #fbefc4; border-radius: 999px; overflow: hidden; flex: none; }
+  .lay a { color: #fbefc4; text-decoration: none; font-size: 14px; font-weight: 800; padding: 8px 14px; white-space: nowrap; }
+  .lay a[aria-current] { background: #fbefc4; color: #000; }
+  .sheet { width: 8.5in; height: 11in; background: #fff; margin: 20px auto; padding: .5in 0; position: relative; break-after: page; overflow: hidden; }
+  .head { position: absolute; top: .2in; left: .75in; right: .75in; display: flex; justify-content: space-between; align-items: baseline; font-size: 10px; font-weight: 700; color: #000; }
+  .grid { display: grid; grid-template-columns: 4.25in 4.25in; grid-auto-rows: 2in; }
+  /* One ticket: the card, then its stub in the side margin. Left-column tickets are turned 180° (stub on the left). */
+  .u { display: flex; width: 4.25in; height: 2in; }
+  .u.flip { transform: rotate(180deg); }
+  /* The perforations are the card edges, so nothing is drawn on them (a printer that shifts a little would show it).
+     On screen a faint outline shows where the cards fall. */
+  .t { width: 3.5in; height: 2in; display: flex; overflow: hidden; background: #fff; break-inside: avoid; outline: 1px dashed #bbb; outline-offset: -.5px; }
+  /* The stub's print is centered in the 0.75″ margin (about 0.2″ from the paper edge and from the perforation). */
+  .s { width: .75in; height: 2in; position: relative; outline: 1px dashed #bbb; outline-offset: -.5px; }
+  .s div { position: absolute; width: 176px; height: 36px; left: calc(.375in - 88px); top: calc(1in - 18px); transform: rotate(-90deg); display: flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; }
+  .s b { background: #000; color: #fff; font: 400 18px/1 Anton, Impact, sans-serif; text-transform: uppercase; padding: 4px 8px 3px; border-radius: 5px; max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
+  .s b.long { font-size: 14px; }
+  .s span { font: 400 19px/1 Anton, Impact, sans-serif; }
+  .l { flex: 1; min-width: 0; padding: 14px 10px 12px 16px; display: flex; flex-direction: column; }
+  .brand { display: flex; align-items: center; gap: 8px; }
+  .brand img { height: 26px; width: auto; }
+  .brand span { font-size: 9px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; line-height: 1.2; }
+  .title { font-family: Anton, Impact, sans-serif; line-height: .95; margin-top: 8px; text-transform: uppercase; }
+  .meta { font-size: 11px; font-weight: 700; margin-top: 4px; line-height: 1.35; }
+  .foot { margin-top: auto; display: flex; justify-content: space-between; align-items: flex-end; font-size: 10px; }
+  .foot strong { font-size: 15px; }
+  .kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 10px; margin-top: 5px; font-size: 11px; font-weight: 800; }
+  .kinds.many { margin-top: auto; }
+  .kinds span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; overflow: hidden; }
+  .kinds i { width: 11px; height: 11px; flex: 0 0 11px; border: 1.5px solid #000; border-radius: 2px; font: normal 900 10px/9px Archivo, sans-serif; text-align: center; }
+  /* The ticket's type, printed: a black tag with the name, then the price (and the type's note). */
+  .kind { margin-top: auto; display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .kind b { background: #000; color: #fff; font: 400 20px/1 Anton, Impact, sans-serif; text-transform: uppercase; padding: 4px 10px 3px; border-radius: 6px; white-space: nowrap; }
+  .kind strong { font: 400 22px/1 Anton, Impact, sans-serif; }
+  .kind span { font-size: 10px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .seller { font-size: 9.5px; margin-top: 4px; min-height: 12px; }
+  .r { width: 104px; margin: 12px 0; padding: 0 10px 0 4px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
+  .code { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; font-weight: 800; letter-spacing: .06em; }
+  .no { font-size: 10px; font-weight: 700; }
+  .iss { font-size: 8px; color: #000; text-align: center; line-height: 1.2; }
+  .cut { position: absolute; bottom: .2in; left: .75in; right: .75in; font-size: 10px; color: #000; text-align: center; }
+  @media print { body { background: #fff; } .bar { display: none; } .sheet { margin: 0; } .t, .s { outline: none; } }
+</style></head>
+<body>
+  <div class="bar">{pages.length ? <><button type="button" data-print>Print</button>{blocks.length > 1 && <span class="lay" role="group" aria-label="Layout"><a href={layoutUrl('blocks')} aria-current={layout === 'blocks' ? 'true' : undefined}>One block per page</a><a href={layoutUrl('together')} aria-current={layout === 'together' ? 'true' : undefined}>All blocks together</a></span>}<span>{pages.reduce((n, p) => n + p.tickets.length, 0)} tickets on {pages.length} {pages.length === 1 ? 'page' : 'pages'}{skipped > 0 && ` · ${skipped} sold ${skipped === 1 ? 'ticket' : 'tickets'} left out`} · Avery 5371 cards · print at 100% (not “fit to page”), margins None</span></> : <span>{picked.length ? 'Nothing to print: every ticket in ' + (picked.length === 1 ? 'this block' : 'these blocks') + ' is sold or void.' : 'No tickets to print yet. Make ticket blocks on the event page first.'}</span>}</div>
+  {pages.map((p, i) => (
+    <div class="sheet">
+      <div class="head"><span>{p.head}</span><span>Page {i + 1} of {pages.length}</span></div>
+      <div class="grid">
+        {p.tickets.map((t, j) => (
+          <div class:list={['u', { flip: j % 2 === 0 }]}>
+          <div class="t">
+            <div class="l">
+              <div class="brand"><img src="/images/logo-black.webp" alt=""><span set:html={hostLines.join('<br>')}></span></div>
+              <div class="title" style={`font-size:${titleSize}px`}>{e.title}</div>
+              <div class="meta">{when}<br>{where}</div>
+              {typeOf(t.type_id) && live.length > 1 ? <>
+                <div class="kind"><b>{typeOf(t.type_id)!.name}</b><strong>{money(t.price ?? typeOf(t.type_id)!.price)}</strong>{typeOf(t.type_id)!.note && <span>{typeOf(t.type_id)!.note}</span>}</div>
+                <div class="seller">{t.seller ? `Sold by ${t.seller}` : ''}</div>
+              </> : live.length > 1 ? <>
+                {!many && <div class="foot"><span>{t.seller ? `Sold by ${t.seller}` : ''}</span></div>}
+                <div class:list={['kinds', { many }]}>{live.map((ty) => <span><i></i>{ty.name} {money(ty.price)}</span>)}</div>
+              </> : <div class="foot"><span>{t.seller ? `Sold by ${t.seller}` : ''}</span><strong>{money(t.price ?? live[0]?.price ?? 0)}</strong></div>}
+            </div>
+            <div class="r">
+              <Fragment set:html={qrSvg(t.code, 78)} />
+              <div class="code">{showCode(t.code)}</div>
+              <div class="no">No. {no4(t.no)}</div>
+              <div class="iss">Issued {stamp(t.issued_at, false)}</div>
+            </div>
+          </div>
+          <div class="s"><div><b class:list={{ long: stubName(t.type_id).length > 7 }}>{stubName(t.type_id)}</b><span>No. {no4(t.no)}</span></div></div>
+          </div>
+        ))}
+      </div>
+      <div class="cut">Avery 5371 · tear along the perforations; each ticket keeps its stub in the margin. Each code works once at the door.</div>
+    </div>
+  ))}
+<script>document.querySelectorAll<HTMLButtonElement>('[data-print]').forEach((b) => b.addEventListener('click', () => window.print()));</script>
+</body></html>

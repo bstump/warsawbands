@@ -124,3 +124,17 @@ a.e-icon { text-decoration: none; }
 .mcontact .field:first-child { flex: 1 1 170px; }
 .mcontact .field:nth-child(2) { flex: 2 1 240px; }
 .mcontact-tools { display: flex; gap: 6px; }
+
+/* Manage → Students (ticket sellers) */
+.mbtn-white { background: #fff; color: #111; border: 2px solid #111; gap: 8px; }
+.mbtn-white:hover { color: #111; }
+.mstudents .mitem { position: relative; padding: 12px 14px; align-items: center; }
+.mcode { font: 800 17px/1 ui-monospace, Menlo, monospace; letter-spacing: .1em; background: #f3e2ae; border-radius: 10px; padding: 7px 10px; white-space: nowrap; }
+.mmore { font: 900 18px/1 var(--body); background: none; border: 0; padding: 4px 6px; cursor: pointer; color: #111; }
+.mmenu { position: absolute; z-index: 5; right: 8px; top: calc(100% - 6px); background: #fff; border: 2px solid #111; border-radius: 12px; box-shadow: 3px 4px 0 #111; padding: 6px; display: flex; flex-direction: column; min-width: 150px; }
+.mmenu button { text-align: left; padding: 10px 12px; border: 0; background: none; border-radius: 8px; font: 700 14px var(--body); cursor: pointer; color: #111; }
+.mmenu button:hover, .mmenu button:focus { background: #fbefc4; }
+.mmenu button.danger { color: #9b1c1c; }
+.mbtn { text-transform: none; letter-spacing: 0; font-size: 14px; }
+.mbody .mitem[hidden] { display: none !important; }
+.mtabs button { padding-left: 11px; padding-right: 11px; }

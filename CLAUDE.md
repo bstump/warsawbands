@@ -102,13 +102,67 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   2. Pushing to `main` deploys warsawbands.org automatically (Cloudflare builds from GitHub); `npm run deploy` is only for a manual deploy.
 - Possible follow-ups: make hide/delete/reorder wait for Publish; a real map embed key if Google's keyless embed is ever blocked.
 
+## Ticket sales (branch `tickets`, a proposal; not on main)
+
+- Mockups: canvas page "Tickets" (Bobbie approved them; follow them exactly, the door scanner may differ).
+- Turned on per event in the editors' **Tickets** section on the event page (`src/components/TicketsAdmin.astro`,
+  `src/edit/tickets-admin.ts`); settings save live. Data: migrations `0006`–`0011`, logic in `src/lib/tickets.ts`.
+- **Paper tickets:** editors make numbered blocks for students (Manage → Students holds the sellers and their 6-digit codes;
+  Bobbie had the code cards page removed Dec 17, 2026; envelope stickers carry the codes). Blocks always take the next free
+  numbers (no "Numbers start at" field, Bobbie Dec 17, 2026). Print sheets `/events/<slug>/tickets/print?block=`, laid out for Avery 5371 perforated business cards (10 per Letter sheet, 3.5″ × 2″, nothing drawn on the perforations), each ticket
+  with its own 8-character code + QR and the time it was issued. The sheet's 0.75″ side margins are perforated per card, so each ticket
+  tears off with a stub: it shows the type and number sideways ("ADULT No. 0172"; "TICKET" for one-type events), centered in the margin,
+  and the left column prints upside down so its stubs land in the left margin (mockup row "Proposal — ticket stub in the margin", Bobbie approved Dec 15, 2026).
+  The print page's bar offers **All blocks together** (default; tickets run on, 10 a sheet, to save paper;
+  each ticket still says who sells it) or **One block per page**; shown when printing more than one block, remembered in the `wb_print_layout` cookie (`?layout=`).
+  Printing never reprints sold, checked-in or void tickets (Bobbie, Dec 17, 2026); a block's Print button is disabled when
+  the block is void or every ticket is sold.
+  Editors record who bought paper tickets in a block's Sales dialog.
+  Bobbie had the student sign-in page (`/sell`) removed (Dec 12, 2026): students don't sign in; their code is only for crediting sales.
+- **Online:** Buy box → our checkout (`/events/<slug>/checkout`) saves a pending order → pay on **GiveButter** as a one-time
+  donation (Bobbie's choice): the campaign’s donation link (one campaign can serve every event) gets `?amount=` and the order token as `utm_content` (`payUrl`).
+  GiveButter's webhook (`/api/givebutter`, secret `GIVEBUTTER_WEBHOOK_SECRET`) finds the order by that token (email as a fallback;
+  a smaller gift gets as many tickets as it covers), issues tickets and emails the link to `/tickets/<token>`. Refunds are done in GiveButter; its refund webhook voids the tickets (a partial refund voids only what it no longer
+  covers, unused tickets first; each refund counts once, migration `0007_ticket_refunds.sql`).
+  A student's share link `/events/<slug>?seller=<code>` credits the sale to them.
+- **Envelope stickers** (mockups: canvas page "Tickets", rows "Proposal — envelope stickers"; Bobbie approved): "Print envelope
+  stickers" next to "Make ticket blocks" opens `/events/<slug>/tickets/stickers`: one 2″ × 4″ label per student with blocks for
+  that event (10 a Letter sheet, Avery 5163/8163 layout), printed once per event: the event and date, "Buy tickets from", the
+  name as first initial + last name, the seller code, a QR to `/s/<code>` and the printed link. No block info (the QR isn't
+  per block). `/s/<code>` (`src/pages/s/[code].astro`, helpers in `src/lib/seller-link.ts`) saves the code in the `wb_seller`
+  cookie for 14 days, then goes to the one event on sale online, a "Pick an event" list if several, or /events if none;
+  `/s/remove` forgets it. The buy box fills in the saved code with the student's name and a Change button.
+- **Ticket types** (Adult, Child, … up to 6; migration `0009_ticket_types.sql`, table `ticket_types`): edited in the event's
+  Tickets section (left half of the settings box; right half is selling online). Mockups: canvas page "Tickets", row
+  "Proposal — ticket types" (Bobbie approved). **Blocks are made by type** (mockup row "Proposal — ticket blocks made by type", Bobbie approved Dec 13, 2026):
+  Make ticket blocks sets how many of each type every picked student gets (the same mix for all of them; another round
+  for a different mix, e.g. "4 Child for these two"). Each block is one run of numbers grouped by type in the types' order;
+  each ticket gets its `type_id` and `price` when made, and the type is printed on it ("ADULT $12"). The Sales dialog
+  shows the type instead of asking. Migration `0011_block_ticket_types.sql` made older untyped block tickets Adult.
+  (Untyped tickets would still get tick boxes and the scanner's "which kind" question, but none are left.) Each ticket keeps the price it sold for (`tickets.price`); orders keep
+  `items` JSON. Each type has **Where it's sold**: Online + paper or Paper only (`ticket_types.online`, migration `0010_paper_only_types.sql`; mockup row "Proposal — paper-only ticket types", Bobbie approved) — e.g. Adult online, Child on paper. Paper-only types stay on printed tickets but are left out of the buy box, checkout and direct GiveButter buys; the buy box names them underneath ("… tickets are sold by band students and at the door"). Free types are always paper only (GiveButter needs an amount); `soldOnline()` in tickets.ts decides. An underpaid order gets the tickets the money
+  covers, dearest first; a partial refund keeps checked-in tickets first. `events.tix_price`/`tix_name` are unused leftovers.
+- **Security:** seller codes (6 digits) are guarded by an exact D1 count of wrong tries (`guard_fails`, migration 0008:
+  15 per visitor, 150 site-wide per 15 min) via `guardedStudentByCode`.
+  Webhook tickets are capped by the money paid. `fulfillOrder` marks the order paid and inserts its tickets in ONE
+  D1 batch (a transaction), numbering each ticket inside the insert (MAX(no)+1), so webhooks arriving together never
+  share numbers, a repeated delivery adds nothing, and a failure leaves the order pending for GiveButter's retry.
+  `makeBlocks` is one batch too and re-plans if an online sale took the numbers. Direct GiveButter buys are saved with
+  their `gb_tid` so duplicates can't make a second order. Covered by `tests/tickets-concurrency.test.mjs`.
+- **Door:** `/events/<slug>/scan` (editors) reads QR codes with the camera (jsQR). The ticket list is saved on the phone, so it keeps
+  working offline; check-ins queue and sync later. The bar shows when the list was last updated. Printable door list too (Bobbie had the spreadsheet download removed).
+- **Proposal Worker:** wrangler env `tickets` → `warsawbands-tickets` on workers.dev with its own D1 copy (`warsawbands-tickets`), no
+  domains, no cron. Deploy with `npm run deploy:tickets` (the env is chosen at build time via `CLOUDFLARE_ENV`).
+
 ## Working with Bobbie
 
-- **Tests (Bobbie, Dec 12 and Dec 15, 2026): every new feature gets tests, and tests are never one-off.** Each test written
-  (features, fixes, security checks) is saved in `tests/` (`*.test.mjs`, Node's built-in test runner) and committed, so it keeps
-  guarding the site. Tests run against the local dev server and local D1 (`tests/helpers/local.mjs` starts `astro dev --background`
-  if needed, and makes/removes its own tagged data). A **pre-push hook** (`.githooks/pre-push`, turned on by
-  `git config core.hooksPath .githooks`, which `npm install` sets via `prepare`) runs `npm test` before every push, VS Code's
-  Push/Sync included, and stops the push if a test fails (output in `.git/last-test-run.log`). Never push with `--no-verify`.
+- **Standing rule (Bobbie, Dec 12, 2026): every new feature gets tests**, saved in `tests/` (`*.test.mjs`, Node's
+  built-in test runner). **Bobbie (Dec 15, 2026): tests are never one-off.** Every test written (features, fixes, security
+  checks) is saved in `tests/` and committed, so it keeps guarding the site; no throwaway test scripts for things worth checking again.
+  A **pre-push hook** (`.githooks/pre-push`, turned on by `git config core.hooksPath .githooks`, which `npm install` sets via
+  `prepare`) runs `npm test` before every push to any branch, VS Code's Push/Sync included, and stops the push if a test fails
+  (output in `.git/last-test-run.log`). Never push with `--no-verify`. Tests run against the local dev server and local D1 (starts
+  `astro dev --background` if it isn't running) and make and remove their own data via `tests/helpers/local.mjs`
+  (`makeFixture`/`cleanup`: a tagged test event, students and admin sign-in), so they never touch real data.
 - Work on `main` (Bobbie doesn't want a separate branch). Bobbie commits/pushes from VS Code.
 - Keep the mockups and the built site in sync when the design changes.

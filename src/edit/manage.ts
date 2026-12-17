@@ -1,8 +1,8 @@
-/* The Manage panel: things with no page of their own — drafts, users, contacts, calendar sync, settings. */
+/* The Manage panel: things with no page of their own — drafts, ticket sellers (students), users, contacts, calendar sync, settings. */
 import { api, esc } from './api';
 import { syncSummary } from './sync-summary';
 
-type Tab = 'drafts' | 'users' | 'contacts' | 'calendar' | 'settings';
+type Tab = 'drafts' | 'students' | 'users' | 'contacts' | 'calendar' | 'settings';
 let panel: HTMLElement | null = null;
 
 const when = (s: string) => {
@@ -22,7 +22,7 @@ export function openManage(isAdmin: boolean, setCount: (n: number) => void, star
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-modal', 'true');
   panel.setAttribute('aria-label', 'Manage');
-  const tabs: [Tab, string][] = [['drafts', 'Drafts'], ...(isAdmin ? [['users', 'Users'], ['contacts', 'Contacts'], ['calendar', 'Calendar'], ['settings', 'Settings']] as [Tab, string][] : [])];
+  const tabs: [Tab, string][] = [['drafts', 'Drafts'], ['students', 'Students'], ...(isAdmin ? [['users', 'Users'], ['contacts', 'Contacts'], ['calendar', 'Calendar'], ['settings', 'Settings']] as [Tab, string][] : [])];
   panel.innerHTML = `
     <div class="mhead">
       <div class="mhead-top"><h2>Manage</h2><button type="button" class="mclose" aria-label="Close panel"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#111" stroke-width="3" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
@@ -77,6 +77,77 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
       await api('discard', { ids: b.dataset.discard!.split(',').map(Number) }); location.reload();
     }));
     el.querySelectorAll<HTMLElement>('[data-show]').forEach((b) => b.addEventListener('click', async () => { await api('show', { ref: b.dataset.show }); ctx.reload(); }));
+  },
+
+  async students(el, ctx) {
+    type St = { id: number; name: string; code: string; sold: number };
+    const { students } = await api<{ students: St[] }>('tix-students');
+    const spaced = (c: string) => `${c.slice(0, 3)} ${c.slice(3)}`;
+    el.innerHTML = `
+      <form class="mitem" data-add style="display:block">
+        <strong>Add a student</strong>
+        <div class="mrow" style="margin-top:10px">
+          <label class="field" style="flex:1 1 190px">Name<input name="name" required maxlength="80" autocomplete="off"></label>
+          <button class="btn btn-ink btn-sm mbtn" type="submit">Add</button>
+        </div>
+        <p class="mnote">Each student gets a 6-digit seller code. Buyers enter it when they buy online (or use the student’s link), so the sale counts for the student. No email or password needed.</p>
+      </form>
+      <div class="mrow" style="justify-content:space-between;align-items:center;margin-top:18px">
+        <strong>${students.length} ${students.length === 1 ? 'student' : 'students'}</strong>
+        <span class="mrow"><button type="button" class="btn btn-sm mbtn mbtn-white" data-import>Import list</button></span>
+      </div>
+      <form class="mitem" data-import-form hidden style="display:block;margin-top:12px">
+        <label class="field">One student name per line<textarea name="text" rows="6" placeholder="Lucas Brown&#10;Emma Davis"></textarea></label>
+        <div class="mrow" style="margin-top:10px;justify-content:flex-end"><button type="button" class="e-pill" data-import-cancel>Cancel</button><button class="btn btn-ink btn-sm mbtn" type="submit">Add these students</button></div>
+      </form>
+      <ul class="mlist mstudents">${students.map((s) => `
+        <li class="mitem" data-id="${s.id}" data-name="${esc(s.name)}">
+          <span class="grow"><strong>${esc(s.name)}</strong><small>${s.sold} ${s.sold === 1 ? 'ticket' : 'tickets'} sold this year</small></span>
+          <span class="mcode">${spaced(s.code)}</span>
+          <button type="button" class="mmore" aria-label="More for ${esc(s.name)}" aria-haspopup="menu" data-more>⋯</button>
+        </li>`).join('')}</ul>
+      <p class="mnote" style="margin-top:12px">⋯ has New code (if a code gets shared around), Rename and Remove. Students with sales are kept for the records.</p>`;
+    const run = async (f: () => Promise<unknown>) => { try { await f(); ctx.reload(); } catch (x) { alert((x as Error).message); } };
+    el.querySelector<HTMLFormElement>('[data-add]')!.addEventListener('submit', (e) => {
+      e.preventDefault(); const fd = new FormData(e.target as HTMLFormElement);
+      run(() => api('tix-student-add', { name: fd.get('name') }));
+    });
+    const imp = el.querySelector<HTMLFormElement>('[data-import-form]')!;
+    el.querySelector('[data-import]')!.addEventListener('click', () => { imp.hidden = false; imp.querySelector('textarea')!.focus(); });
+    el.querySelector('[data-import-cancel]')!.addEventListener('click', () => { imp.hidden = true; });
+    imp.addEventListener('submit', (e) => { e.preventDefault(); run(() => api('tix-student-import', { text: new FormData(imp).get('text') })); });
+
+    let menu: HTMLElement | null = null;
+    const closeMenu = () => { menu?.remove(); menu = null; };
+    el.addEventListener('click', (e) => {
+      const t = e.target as HTMLElement;
+      const more = t.closest<HTMLElement>('[data-more]');
+      if (more) {
+        e.stopPropagation(); const had = menu?.dataset.for; closeMenu();
+        const li = more.closest<HTMLElement>('li')!; if (had === li.dataset.id) return;
+        menu = document.createElement('div'); menu.className = 'mmenu'; menu.setAttribute('role', 'menu'); menu.dataset.for = li.dataset.id;
+        menu.innerHTML = '<button type="button" role="menuitem" data-m="code">New code</button><button type="button" role="menuitem" data-m="rename">Rename</button><button type="button" role="menuitem" class="danger" data-m="remove">Remove</button>';
+        li.append(menu); (menu.firstElementChild as HTMLElement).focus();
+        return;
+      }
+      const m = t.closest<HTMLElement>('[data-m]');
+      if (m) {
+        const li = m.closest<HTMLElement>('li')!, id = Number(li.dataset.id), name = li.dataset.name!;
+        closeMenu();
+        if (m.dataset.m === 'code' && confirm(`Give ${name} a new seller code? The old code stops working, and links shared with it no longer credit ${name}.`)) run(() => api('tix-student-code', { id }));
+        if (m.dataset.m === 'remove' && confirm(`Remove ${name}? If they have sales, they’re kept for the records but hidden.`)) run(() => api('tix-student-remove', { id }));
+        if (m.dataset.m === 'rename') {
+          li.innerHTML = `<form class="mrow" style="flex:1" data-rename>
+            <label class="field" style="flex:1 1 170px">Name<input name="name" required maxlength="80" value="${esc(name)}"></label>
+            <button class="btn btn-ink btn-sm mbtn" type="submit">Save</button><button type="button" class="e-pill" data-cancel-rename>Cancel</button></form>`;
+          const f = li.querySelector<HTMLFormElement>('form')!; f.querySelector('input')!.focus();
+          f.addEventListener('submit', (ev) => { ev.preventDefault(); const fd = new FormData(f); run(() => api('tix-student-update', { id, name: fd.get('name') })); });
+          f.querySelector('[data-cancel-rename]')!.addEventListener('click', () => ctx.reload());
+        }
+        return;
+      }
+      if (menu && !t.closest('.mmenu')) closeMenu();
+    });
   },
 
   async users(el, ctx) {
