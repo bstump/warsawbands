@@ -115,7 +115,7 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   the list at the top ("One student name per line"; Enter is a new line, never a submit; no single add, no Import list button),
   with "Assign tickets to each student": a +/− box for each of the event's ticket types (all start at 0; the button is disabled while Assign is ticked and all are 0; nothing
   hard-coded), which makes a block of that mix for each new student for the event page's event (`tix-student-import` with
-  `blocks: { event, types: [{ id, n }] }`, checked before anyone is added). The Students tab is only in
+  `blocks: { event, types: [{ id, n }] }`, checked before anyone is added). A name already on the students list or listed twice (case and extra spaces ignored; hidden students don't count) adds nobody, and the message names them and suggests a middle initial; renaming is checked the same way (`checkStudentNames`, Bobbie Dec 17, 2026). The Students tab is only in
   Manage on an event page (the Assign line only when that event sells tickets);
   Bobbie had the code cards page removed Dec 17, 2026; envelope stickers carry the codes). Blocks always take the next free
   numbers (no "Numbers start at" field, Bobbie Dec 17, 2026). Print sheets `/events/<slug>/tickets/print?block=`, laid out for Avery 5371 perforated business cards (10 per Letter sheet, 3.5″ × 2″, nothing drawn on the perforations), each ticket

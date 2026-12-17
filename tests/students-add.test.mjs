@@ -182,3 +182,65 @@ test('the Students tab is only in Manage on an event page', async () => {
   await page.locator('[data-manage]').click();
   assert.equal(await page.locator('.mtabs [data-tab="students"]').count(), 1);
 });
+
+test('duplicate names: one already on the list, or listed twice, adds nobody and makes no blocks; the message names them', async () => {
+  const snap = () => sql(`SELECT * FROM students ORDER BY id; SELECT * FROM ticket_blocks ORDER BY id; SELECT * FROM tickets ORDER BY id;`);
+  const before = snap();
+  const existing = f.students[0].name; // "<tag> Student One"
+  const blocks = { event: f.event.id, types: [{ id: f.types[0].id, n: 2 }] };
+  const cases = [
+    // [text, the error]: case and extra spaces don't make a different name
+    [`${name('New Person')}\n  ${existing.toUpperCase().replace(' ', '   ')}  `, `${existing} is already a student. Nobody was added. If they’re different people, add a middle initial.`],
+    [`${name('Twin Name')}\n${name('New Person')}\n${name('twin  name')}`, `${name('Twin Name')} is listed twice. Nobody was added. If they’re different people, add a middle initial.`],
+    [`${existing}\n${f.students[1].name}\n${name('Dup')}\n${name('Dup')}`, `${existing} and ${f.students[1].name} are already students. ${name('Dup')} is listed twice. Nobody was added. If they’re different people, add a middle initial.`],
+    [existing, `${existing} is already a student. If they’re different people, add a middle initial.`],
+  ];
+  for (const [text, error] of cases) {
+    for (const b of [undefined, blocks]) {
+      const r = await edit(f, { action: 'tix-student-import', text, blocks: b });
+      assert.equal(r.status, 400, text);
+      assert.equal(r.body.error, error);
+    }
+  }
+  assert.deepEqual(snap(), before, 'no student, block or ticket added or changed');
+
+  // A middle initial tells them apart: added once each, with their blocks.
+  const ok = [name('Twin A. Name'), name('Twin B. Name')];
+  const r = await edit(f, { action: 'tix-student-import', text: ok.join('\n'), blocks });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  checkAdded(ok, [{ type: f.types[0], n: 2 }], r.body.blocks);
+
+  // A removed (hidden) student's name can be added again: a new student, the hidden one untouched.
+  const [[gone]] = sql(`SELECT * FROM students WHERE name = ${q(ok[0])}`);
+  sql(`UPDATE students SET active = 0 WHERE id = ${gone.id}`);
+  const back = await edit(f, { action: 'tix-student-import', text: ok[0] });
+  assert.equal(back.status, 200, JSON.stringify(back.body));
+  const [rows] = sql(`SELECT id, name, active FROM students WHERE name = ${q(ok[0])} ORDER BY id`);
+  assert.deepEqual(rows.map((x) => [x.id === gone.id, x.active]), [[true, 0], [false, 1]]);
+  // Saved with tidy spaces.
+  const tidy = await edit(f, { action: 'tix-student-import', text: `  ${name('Spacey')}    McSpace  ` });
+  assert.equal(tidy.status, 200);
+  assert.equal(sql(`SELECT COUNT(*) AS n FROM students WHERE name = ${q(name('Spacey') + ' McSpace')}`)[0][0].n, 1);
+});
+
+test('in the browser: a duplicate name shows the message, keeps the list in the box, and adds nobody', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  await ctx.addCookies([{ name: 'wb_session', value: f.token, url: BASE }]);
+  const p = await ctx.newPage();
+  await p.goto(`${BASE}/events/${f.event.slug}`, { waitUntil: 'networkidle' });
+  await p.locator('[data-manage]').click();
+  await p.locator('.mtabs [data-tab="students"]').click();
+  const form = p.locator('[data-import-form]');
+  await form.waitFor();
+  const text = `${name('Brand New')}\n${f.students[0].name.toLowerCase()}`;
+  await form.locator('textarea').fill(text);
+  const before = sql(`SELECT * FROM students ORDER BY id; SELECT * FROM ticket_blocks ORDER BY id;`);
+  const said = new Promise((res) => p.once('dialog', async (d) => { res(d.message()); await d.accept(); }));
+  await form.locator('[data-go]').click();
+  assert.equal(await said, `${f.students[0].name} is already a student. Nobody was added. If they’re different people, add a middle initial.`);
+  await p.waitForTimeout(300);
+  assert.equal(await form.locator('textarea').inputValue(), text, 'the list stays, to fix and send again');
+  assert.equal(await form.locator('[data-go]').isDisabled(), false, 'the button works again');
+  assert.deepEqual(sql(`SELECT * FROM students ORDER BY id; SELECT * FROM ticket_blocks ORDER BY id;`), before);
+  await ctx.close();
+});

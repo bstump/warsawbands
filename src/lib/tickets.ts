@@ -404,16 +404,41 @@ export async function listStudents(all = false) {
     FROM students s ${all ? '' : 'WHERE s.active = 1'} ORDER BY s.name COLLATE NOCASE`).all<Student & { sold: number }>();
   return results;
 }
+/** A student's name as it's saved: spaces tidied, at most 80 characters. */
+const cleanName = (name: string) => name.replace(/\s+/g, ' ').trim().slice(0, 80);
+const nameKey = (name: string) => cleanName(name).toLowerCase();
+const and = (xs: string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
+/** Refuses names that are already on the students list (ignoring case and extra spaces), or listed twice in `names`
+ *  (Bobbie, Dec 17, 2026). Removed (hidden) students don't count, so a name can come back. `except` is the student
+ *  being renamed. Two students really can share a name: a middle initial tells them apart. */
+export async function checkStudentNames(names: string[], except?: number) {
+  const { results } = await DB().prepare('SELECT id, name FROM students WHERE active = 1').all<{ id: number; name: string }>();
+  const have = new Map(results.filter((r) => r.id !== except).map((r) => [nameKey(r.name), r.name]));
+  const seen = new Map<string, string>(), twice = new Set<string>(), already = new Set<string>();
+  for (const n of names.map(cleanName).filter(Boolean)) {
+    const k = nameKey(n);
+    if (have.has(k)) already.add(have.get(k)!); // named as it's saved
+    else if (seen.has(k)) twice.add(seen.get(k)!); // named as first typed
+    else seen.set(k, n);
+  }
+  if (!already.size && !twice.size) return;
+  const msg: string[] = [];
+  if (already.size) msg.push(`${and([...already])} ${already.size === 1 ? 'is already a student' : 'are already students'}.`);
+  if (twice.size) msg.push(`${and([...twice])} ${twice.size === 1 ? 'is' : 'are'} listed twice.`);
+  msg.push(names.length > 1 ? 'Nobody was added. If they’re different people, add a middle initial.' : 'If they’re different people, add a middle initial.');
+  throw new Error(msg.join(' '));
+}
 export async function addStudent(name: string) {
-  name = name.trim().slice(0, 80);
+  name = cleanName(name);
   if (!name) throw new Error('Add the student’s name.');
   const code = await newStudentCode();
   const r = await DB().prepare('INSERT INTO students (name, code) VALUES (?,?)').bind(name, code).run();
   return { id: Number(r.meta.last_row_id), code };
 }
 export async function updateStudent(id: number, name: string) {
-  name = name.trim().slice(0, 80);
+  name = cleanName(name);
   if (!name) throw new Error('Add the student’s name.');
+  await checkStudentNames([name], id);
   await DB().prepare('UPDATE students SET name = ? WHERE id = ?').bind(name, id).run();
 }
 export async function newCodeFor(id: number) {

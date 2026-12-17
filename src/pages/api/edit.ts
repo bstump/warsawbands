@@ -161,6 +161,8 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         if (!lines.length) return fail('Type at least one name, one per line.');
         // blocks.types: [{ id, n }] per ticket type (a plain blocks.n is that many of the first type).
         const want = b.blocks ? { event: Number(b.blocks.event), mix: Array.isArray(b.blocks.types) ? b.blocks.types.map((m: any) => ({ type_id: Number(m.id), n: Number(m.n) })) : Number(b.blocks.n) } : null;
+        // A name already on the list, or listed twice, adds nobody (Bobbie, Dec 17, 2026).
+        try { await T.checkStudentNames(lines); } catch (x) { return fail((x as Error).message); }
         if (want) { // checked before adding anyone, so a bad number adds nobody
           try { await T.checkBlocks(want.event, lines.length, want.mix); } catch (x) { return fail((x as Error).message); }
         }
@@ -169,7 +171,7 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         const blocks = want ? await T.makeBlocks(want.event, ids, want.mix) : [];
         return json({ ok: true, n: lines.length, blocks });
       }
-      case 'tix-student-update': await T.updateStudent(Number(b.id), String(b.name ?? '')); return json({ ok: true });
+      case 'tix-student-update': try { await T.updateStudent(Number(b.id), String(b.name ?? '')); } catch (x) { return fail((x as Error).message); } return json({ ok: true });
       case 'tix-student-code': return json({ ok: true, code: await T.newCodeFor(Number(b.id)) });
       case 'tix-student-remove': await T.removeStudent(Number(b.id)); return json({ ok: true });
 

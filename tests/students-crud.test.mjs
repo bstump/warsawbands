@@ -95,6 +95,30 @@ test('tix-student-update: only that student’s name changes (trimmed, at most 8
   assert.deepEqual(snap(), before);
 });
 
+test('tix-student-update: renaming to another student’s name (any case or spacing) is refused and changes nothing', async () => {
+  const [one, two] = f.students;
+  const snap = () => sql(studs() + tix() + orders() + blocks());
+  const before = snap();
+  for (const nm of [two.name, two.name.toLowerCase(), `  ${two.name.replace(' ', '   ')} `]) {
+    const r = await edit(f, { action: 'tix-student-update', id: one.id, name: nm });
+    assert.equal(r.status, 400, nm);
+    assert.equal(r.body.error, `${two.name} is already a student. If they’re different people, add a middle initial.`);
+  }
+  assert.deepEqual(snap(), before, 'nothing changed');
+  // Their own name in another case is fine (it's them), and only their row changes.
+  let r = await edit(f, { action: 'tix-student-update', id: one.id, name: one.name.toUpperCase() });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(snap(), [changed(before[0], [one.id], { name: one.name.toUpperCase() }), ...before.slice(1)]);
+  // A hidden student's name can be used.
+  sql(`UPDATE students SET active = 0 WHERE id = ${two.id}`);
+  r = await edit(f, { action: 'tix-student-update', id: one.id, name: two.name });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  sql(`UPDATE students SET active = 1 WHERE id = ${two.id}`);
+  r = await edit(f, { action: 'tix-student-update', id: one.id, name: one.name });
+  assert.equal(r.status, 200);
+  assert.deepEqual(snap(), before);
+});
+
 test('tix-student-code: a new unique 6-digit code; the old one no longer credits sales, the new one does', async () => {
   const [one] = f.students;
   const [[{ code: old }]] = sql(`SELECT code FROM students WHERE id = ${one.id}`);
