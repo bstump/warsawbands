@@ -168,6 +168,11 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
 - **Standing rule (Bobbie, Dec 12, 2026): every new feature gets tests**, saved in `tests/` (`*.test.mjs`, Node's
   built-in test runner). **Bobbie (Dec 15, 2026): tests are never one-off.** Every test written (features, fixes, security
   checks) is saved in `tests/` and committed, so it keeps guarding the site; no throwaway test scripts for things worth checking again.
+  **Bobbie (Dec 17, 2026): every new feature AND every change to a feature creates or updates its tests** in the same commit.
+  **Anything that writes to the database is checked in the database**, not just by the response or the page: query the
+  rows and check every one went in correctly. E.g. adding X students with Y tickets each: all X students exist, each has
+  exactly Y tickets (right types and prices), and no ticket number or code overlaps or repeats, within the batch or with
+  tickets already there.
   A **pre-push hook** (`.githooks/pre-push`, turned on by `git config core.hooksPath .githooks`, which `npm install` sets via
   `prepare`) runs `npm test` before every push to any branch, VS Code's Push/Sync included, and stops the push if a test fails
   (output in `.git/last-test-run.log`). Never push with `--no-verify`. Tests run against the local dev server and local D1 (starts
