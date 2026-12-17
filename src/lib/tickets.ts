@@ -336,8 +336,11 @@ export async function makeBlocks(eventId: number, studentIds: number[], perOrMix
       if (!clash || attempt >= 4) throw err;
       continue;
     }
-    const { results } = await DB().prepare(`SELECT id FROM ticket_blocks WHERE event_id = ? AND first_no IN (${plan.map(() => '?').join(',')}) ORDER BY first_no`).bind(eventId, ...plan.map((p) => p.first_no)).all<{ id: number }>();
-    return results.map((r) => r.id);
+    // The new blocks' ids, by their first numbers (one range query: D1 allows only 100 values in a query).
+    const firsts = new Set(plan.map((p) => p.first_no));
+    const { results } = await DB().prepare('SELECT id, first_no FROM ticket_blocks WHERE event_id = ? AND first_no BETWEEN ? AND ? ORDER BY first_no')
+      .bind(eventId, Math.min(...firsts), Math.max(...firsts)).all<{ id: number; first_no: number }>();
+    return results.filter((r) => firsts.has(r.first_no)).map((r) => r.id);
   }
 }
 export async function reassignBlock(blockId: number, studentId: number) {
@@ -366,7 +369,13 @@ export async function voidBlock(blockId: number) {
 }
 export async function markPrinted(blockIds: number[]) {
   if (!blockIds.length) return;
-  await DB().prepare(`UPDATE ticket_blocks SET printed_at = ? WHERE id IN (${blockIds.map(() => '?').join(',')}) AND printed_at IS NULL`).bind(nowSql(), ...blockIds).run();
+  // In groups of 90: D1 allows only 100 values in one query (printing 112 blocks at once failed, Dec 17, 2026).
+  const t = nowSql(), stmts = [];
+  for (let i = 0; i < blockIds.length; i += 90) {
+    const ids = blockIds.slice(i, i + 90);
+    stmts.push(DB().prepare(`UPDATE ticket_blocks SET printed_at = ? WHERE id IN (${ids.map(() => '?').join(',')}) AND printed_at IS NULL`).bind(t, ...ids));
+  }
+  await DB().batch(stmts);
 }
 
 /** Editors' block sales list: set or clear each ticket's buyer. */
@@ -772,6 +781,13 @@ export async function listAllTickets(eventId: number) {
       LEFT JOIN ticket_blocks b ON b.id = t.block_id LEFT JOIN ticket_types y ON y.id = t.type_id WHERE t.event_id = ? ORDER BY t.no`)
     .bind(eventId).all<Ticket & { seller: string | null; letter: string | null; type_name: string | null }>();
   return results;
+}
+/** Every block ticket of an event in one query (the print page: one query per block was 112 queries), by block. */
+export async function eventBlockTickets(eventId: number) {
+  const { results } = await DB().prepare('SELECT t.*, y.name AS type_name FROM tickets t LEFT JOIN ticket_types y ON y.id = t.type_id WHERE t.event_id = ? AND t.block_id IS NOT NULL ORDER BY t.no').bind(eventId).all<Ticket & { type_name: string | null }>();
+  const by = new Map<number, typeof results>();
+  for (const t of results) { const l = by.get(t.block_id!) ?? []; l.push(t); by.set(t.block_id!, l); }
+  return by;
 }
 export async function blockTickets(blockId: number) {
   const { results } = await DB().prepare('SELECT t.*, y.name AS type_name FROM tickets t LEFT JOIN ticket_types y ON y.id = t.type_id WHERE t.block_id = ? ORDER BY t.no').bind(blockId).all<Ticket & { type_name: string | null }>();

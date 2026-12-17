@@ -3,7 +3,7 @@
    Laid out for Avery 5371 perforated business cards: 2 × 5 cards of 3.5″ × 2″, no gaps, 0.5″ top/bottom and 0.75″ side margins.
    The side margins are perforated per card, so each card tears off with a 0.75″ stub: the stub gets the type and number,
    sideways (mockup "Ticket stub in the margin"). The left column is printed upside down so its stubs land in the left margin. */
-import { getTicketEventBySlug, blockTickets, listBlocks, listTypes, markPrinted, no4, showCode, qrSvg, stamp, money } from '../../../../lib/tickets';
+import { getTicketEventBySlug, blockTickets, eventBlockTickets, listBlocks, listTypes, markPrinted, no4, showCode, qrSvg, stamp, money } from '../../../../lib/tickets';
 import { fmtShort, fmtDow, fmtTime } from '../../../../lib/format';
 import { env } from 'cloudflare:workers';
 
@@ -15,7 +15,8 @@ const picked = (await listBlocks(e.id)).filter((b) => !want.length || want.inclu
 // Only tickets still to sell are printed: sold, checked-in and void tickets are never reprinted, and a block with
 // none left (all sold, or voided) is left out.
 const left = new Map<number, Awaited<ReturnType<typeof blockTickets>>>();
-for (const b of picked) left.set(b.id, (await blockTickets(b.id)).filter((x) => !x.void && !x.sold_at && !x.checked_in_at));
+const byBlock = await eventBlockTickets(e.id);
+for (const b of picked) left.set(b.id, (byBlock.get(b.id) ?? []).filter((x) => !x.void && !x.sold_at && !x.checked_in_at));
 const blocks = picked.filter((b) => left.get(b.id)!.length);
 const skipped = picked.reduce((n, b) => n + b.total - left.get(b.id)!.length, 0);
 // Each paper ticket's type is set when its block is made and printed on it ("ADULT $12"). A ticket without a type

@@ -177,8 +177,13 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   Webhook tickets are capped by the money paid. `fulfillOrder` marks the order paid and inserts its tickets in ONE
   D1 batch (a transaction), numbering each ticket inside the insert (MAX(no)+1), so webhooks arriving together never
   share numbers, a repeated delivery adds nothing, and a failure leaves the order pending for GiveButter's retry.
-  `makeBlocks` is one batch too and re-plans if an online sale took the numbers. Direct GiveButter buys are saved with
+  `makeBlocks` is one batch too and re-plans if an online sale took the numbers.
+  **D1 allows only 100 bound values per query**: never build `IN (?,?,…)` from a list that can grow (blocks, students, tickets); use groups of 90,
+  a range, or one query per event. Printing all 112 blocks gave a 500 because of this (fixed Dec 17, 2026; `tests/print-many-blocks.test.mjs`). Direct GiveButter buys are saved with
   their `gb_tid` so duplicates can't make a second order. Covered by `tests/tickets-concurrency.test.mjs`.
+  **Load test** `tests/load-orders.test.mjs` (Bobbie, Dec 17, 2026): 50 checkouts at 5/s, then GiveButter webhooks at 5/s (repeats, short payments + top-ups,
+  overpayments, seller codes) while editors make paper blocks and record paper sales; checks every order, ticket number 1…N, codes, blocks untouched.
+  Scale up with `LOAD_RATE=20 LOAD_ORDERS=500 npm test -- tests/load-orders.test.mjs` (passed Dec 17, 2026).
 - **Door:** `/events/<slug>/scan` (editors) reads QR codes with the camera (jsQR). The ticket list is saved on the phone, so it keeps
   working offline; check-ins queue and sync later. The bar shows when the list was last updated. Printable door list too (Bobbie had the spreadsheet download removed).
 - **Proposal Worker (to be removed now that tickets are live):** wrangler env `tickets` → `warsawbands-tickets` on workers.dev with its own D1 copy (`warsawbands-tickets`), no
