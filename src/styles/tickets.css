@@ -335,3 +335,44 @@
 .tx-table tbody.tx-group tr + tr td { border-top: 1px dashed #eadfc0; }
 .tx-table tbody.tx-group td.tx-student-cell { vertical-align: top; border-top: 1.5px solid #e2d3a5; }
 .tx-table tbody.tx-group + tbody.tx-group tr:first-child td { border-top: 1.5px solid #e2d3a5; }
+
+/* Actions menu per block (Bobbie, Dec 17, 2026) */
+.tx-menu hr { border: 0; border-top: 1.5px solid #eadfc0; margin: 4px 6px; }
+.tx-menu .tx-menu-note { margin: 4px 12px 6px; font-size: 12px; font-weight: 700; color: #5a4b3c; }
+.tx-actions { white-space: nowrap; }
+.tx-actions span { font-size: 11px; margin-left: 2px; }
+/* A student's online orders, under their blocks */
+.tx-table tbody.tx-group tr.tx-online-row td { background: #fffdf5; }
+.tx-online-pill { display: inline-flex; align-items: center; gap: 4px; }
+.tx-online-pill svg { width: 13px; height: 13px; }
+.tx-blocks .ph, .tx-blocks .tx-ph-head { display: none; }
+.tx-blocks .tx-ph-hide { margin-right: 8px; }
+
+/* Phones: each student is a card, every block on its own line (nothing scrolls sideways) */
+@media (max-width: 720px) {
+  .tx-blocks-wrap { overflow: visible; }
+  .tx-scroll .tx-table.tx-blocks { min-width: 0; }
+  .tx-table.tx-blocks, .tx-table.tx-blocks tbody { display: block; border: 0; background: none; border-radius: 0; overflow: visible; }
+  .tx-table.tx-blocks thead { display: none; }
+  .tx-table.tx-blocks tbody.tx-group { border: 2px solid var(--ink); border-radius: 18px; overflow: hidden; background: #fff; margin-bottom: 14px; }
+  .tx-table.tx-blocks tbody.tx-group tr { display: grid; grid-template-columns: auto 1fr auto; gap: 8px 12px; align-items: center; padding: 12px 14px; background: #fff; border-top: 1.5px solid #e2d3a5; }
+  .tx-table.tx-blocks tbody.tx-group tr.tx-online-row { background: #fffdf5; }
+  .tx-table.tx-blocks td { display: block; padding: 0; border: 0 !important; background: none !important; }
+  .tx-table.tx-blocks td.tx-student-cell, .tx-blocks .tx-ph-hide { display: none; }
+  .tx-table.tx-blocks tbody.tx-group tr.tx-ph-head { display: block; background: var(--ink); color: var(--cream); border-top: 0; }
+  .tx-table.tx-blocks tr.tx-ph-head strong { display: block; font-size: 17px; }
+  .tx-table.tx-blocks tr.tx-ph-head span { font-size: 13px; font-weight: 600; }
+  .tx-table.tx-blocks tr.tx-ph-head small { display: block; color: var(--cream); opacity: .85; font-size: 13px; margin-top: 2px; }
+  .tx-blocks .ph { display: inline; }
+  .tx-table.tx-blocks td.blk { grid-column: 1; grid-row: 1; }
+  .tx-table.tx-blocks td.num { grid-column: 2; grid-row: 1; }
+  .tx-table.tx-blocks td.acts { grid-column: 3; grid-row: 1; }
+  .tx-table.tx-blocks td.sold { grid-column: 1 / -1; grid-row: 2; }
+  .tx-table.tx-blocks td.buyers { grid-column: 1 / 3; grid-row: 3; }
+  .tx-table.tx-blocks td.printed { grid-column: 3; grid-row: 3; text-align: right; }
+  .tx-table.tx-blocks tr.tx-online-row td.num { grid-column: 2 / -1; }
+  .tx-table.tx-blocks tr.tx-online-row td.acts, .tx-table.tx-blocks tr.tx-online-row td.sold, .tx-table.tx-blocks tr.tx-online-row td.printed { display: none; }
+  .tx-table.tx-blocks tr.tx-online-row td.buyers { grid-column: 1 / -1; }
+  .tx-table.tx-blocks .tx-bar { width: 100%; }
+}
+@media (max-width: 720px) { .tx-table.tx-blocks .tx-bar > span { flex: 1; width: auto; } }

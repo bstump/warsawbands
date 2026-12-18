@@ -172,8 +172,9 @@ test('in the browser: types with sales have a disabled remove button; finished b
   };
   const done = open.find((r) => r.n === 0), live = open.find((r) => r.n > 0);
   assert.ok(done && live, 'the earlier tests left a finished block and an open one');
-  assert.deepEqual(await menuFor(done.id), [['reassign', true], ['takeback', true], ['void', false]]);
-  assert.deepEqual(await menuFor(live.id), [['reassign', false], ['takeback', false], ['void', false]]);
+  // One Actions menu per block: Print tickets and Sales first (Bobbie, Dec 17, 2026).
+  assert.deepEqual(await menuFor(done.id), [['print', true], ['sales', false], ['reassign', true], ['takeback', true], ['void', false]]);
+  assert.deepEqual(await menuFor(live.id), [['print', false], ['sales', false], ['reassign', false], ['takeback', false], ['void', false]]);
 
   // Clicking a greyed-out item does nothing: no dialog, no request, no row changes.
   const before = rows();

@@ -37,13 +37,13 @@ test('voiding a block refreshes the Tickets section in place: no reload, no jump
   await row(blocks[1]).locator('.tx-pill', { hasText: 'Void' }).waitFor();
   assert.equal(await page.evaluate(() => window.__sameLoad), true, 'the page was not reloaded');
   assert.ok(Math.abs((await page.evaluate(() => window.scrollY)) - y) < 5, 'still at the same spot');
-  assert.equal(await row(blocks[1]).locator('button.tx-btn:has-text("Print")').isDisabled(), true, 'Print is disabled for the void block');
+  assert.equal(await row(blocks[1]).locator('[data-menu]').getAttribute('data-print-off'), 'This block is void', 'Print tickets is greyed out for the void block');
 });
 
 test('the refreshed section still works: a second change also refreshes in place', async () => {
   const y = await page.evaluate(() => window.scrollY);
   await menu(blocks[0], 'takeback');
-  await page.waitForFunction((id) => !document.querySelector(`[data-menu="${id}"]`)?.closest('tr')?.querySelector('a[href*="print"]'), blocks[0]);
+  await page.waitForFunction((id) => document.querySelector(`[data-menu="${id}"]`)?.dataset.print === '', blocks[0]);
   assert.equal(await page.evaluate(() => window.__sameLoad), true, 'the page was not reloaded');
   assert.ok(Math.abs((await page.evaluate(() => window.scrollY)) - y) < 5, 'still at the same spot');
   const [[{ n }]] = sql(`SELECT COUNT(*) AS n FROM tickets WHERE block_id = ${blocks[0]} AND void = 0`);

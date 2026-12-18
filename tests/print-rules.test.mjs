@@ -46,7 +46,7 @@ test('sold and checked-in tickets are not reprinted', async () => {
   assert.match(all, /2 sold tickets left out/);
 });
 
-test('a void or sold-out block prints nothing, and its Print button is disabled', async () => {
+test('a void or sold-out block prints nothing, and its Print tickets is greyed out', async () => {
   await edit(f, { action: 'tix-block-void', block: b });
   sql(`UPDATE tickets SET sold_at = datetime('now') WHERE block_id = ${c};`);
   for (const id of [b, c]) {
@@ -61,10 +61,11 @@ test('a void or sold-out block prints nothing, and its Print button is disabled'
   const [[{ printed_at }]] = sql(`SELECT printed_at FROM ticket_blocks WHERE id = ${d}`);
   assert.equal(printed_at, null, 'a block with nothing printed is not marked printed');
   const page = await get(`/events/${f.event.slug}`);
-  assert.match(page, new RegExp(`href="[^"]*/tickets/print\\?block=${a}"`), 'block A still has tickets to print');
+  // Print tickets is in the block's Actions menu: greyed out (with the reason) when there's nothing to print.
+  assert.match(page, new RegExp(`data-menu="${a}"[^>]*data-print="[^"]*/tickets/print\\?block=${a}" data-print-off[ >]`), 'block A still has tickets to print');
   for (const id of [b, c, d]) assert.doesNotMatch(page, new RegExp(`/tickets/print\\?block=${id}"`));
-  assert.match(page, /<button type="button" class="tx-btn white xs" disabled title="This block is void">/);
-  assert.match(page, /<button type="button" class="tx-btn white xs" disabled title="Every ticket in this block is sold">/);
+  for (const id of [b, d]) assert.match(page, new RegExp(`data-menu="${id}"[^>]*data-print(?:="")? data-print-off="This block is void"`));
+  assert.match(page, new RegExp(`data-menu="${c}"[^>]*data-print(?:="")? data-print-off="Every ticket in this block is sold"`));
 });
 
 test('the code cards page and its Manage → Students button are gone', async () => {

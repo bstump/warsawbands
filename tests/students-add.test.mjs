@@ -158,7 +158,7 @@ test('in the browser: the list is at the top, Enter makes a new line, and a coun
   assert.equal(await form.locator('[name=blocks]').isChecked(), true, 'using a +/− box ticks Assign');
   assert.equal(await form.locator('[data-go]').innerText(), 'Add 2 students and 2 blocks of 5');
 
-  const sectionBefore = await page.locator('[data-panel=blocks] tbody tr').count();
+  const sectionBefore = await page.locator('[data-panel=blocks] tr[data-block-row]').count();
   await form.locator('[data-go]').click();
   const done = page.locator('.mdone');
   await done.waitFor();
@@ -168,7 +168,7 @@ test('in the browser: the list is at the top, Enter makes a new line, and a coun
   const made = blocksOf().slice(-2).map((b) => b.id);
   checkAdded([name('Dee Fox'), name('Eli Gray')], [{ type: f.types[0], n: 3 }, { type: f.types[1], n: 2 }], made);
   // The Tickets section behind the panel shows the new blocks without a reload.
-  await page.waitForFunction((k) => document.querySelectorAll('[data-panel=blocks] tbody tr').length === k, sectionBefore + 2);
+  await page.waitForFunction((k) => document.querySelectorAll('[data-panel=blocks] tr[data-block-row]').length === k, sectionBefore + 2);
 });
 
 test('the Students tab is only in Manage on an event page', async () => {

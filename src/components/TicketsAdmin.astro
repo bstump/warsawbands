@@ -2,20 +2,41 @@
 /* Editors only: the event's Tickets section (mockup "Event page · signed in · new Tickets section"). */
 import '../styles/tickets.css';
 import { icon } from '../lib/icons';
-import { ticketSummary, onlineNote, soldOnline, listBlocks, listOrders, listAllTickets, listStudents, listTypes, typesWithSales, listPendingOrders, donationOf, shortOf, money, no4, ranges, stamp, showCode, shortName, MAX_TYPES, type TicketEvent } from '../lib/tickets';
+import { ticketSummary, onlineNote, soldOnline, listBlocks, listOrders, listAllTickets, listStudents, listTypes, typesWithSales, listPendingOrders, donationOf, shortOf, money, no4, ranges, stamp, showCode, shortName, mix, MAX_TYPES, type TicketEvent } from '../lib/tickets';
 
 interface Props { event: TicketEvent }
 const { event: e } = Astro.props;
 const [sum, blocks, orders, all, students, note, types, withSales, pending] = await Promise.all([
   ticketSummary(e.id), listBlocks(e.id), listOrders(e.id), listAllTickets(e.id), listStudents(), onlineNote(e), listTypes(e.id), typesWithSales(e.id), listPendingOrders(e.id),
 ]);
-// One line per student (Bobbie, Dec 17, 2026): a student's blocks are listed together under their name, in block order.
-const byStudent = [...blocks.reduce((m, b) => {
+// One line per student (Bobbie, Dec 17, 2026): a student's blocks are listed together under their name, in block order,
+// then an Online line with the online orders credited to them; a student who only sold online gets a group too.
+type Online = { orders: number; tickets: number; amount: number; buyers: { name: string; kinds: (string | null)[] }[] };
+type Group = { key: string; sid: number | null; name: string | null; code: string | null; blocks: typeof blocks; sold: number; total: number; online: Online | null };
+const groupMap = new Map<string, Group>();
+for (const b of blocks) {
   const key = b.student_id ? `s${b.student_id}` : `b${b.id}`;
-  const g = m.get(key) ?? { key, blocks: [] as typeof blocks, sold: 0, total: 0 };
-  g.blocks.push(b); g.sold += b.sold; g.total += b.total; m.set(key, g);
-  return m;
-}, new Map<string, { key: string; blocks: typeof blocks; sold: number; total: number }>()).values()];
+  const g = groupMap.get(key) ?? { key, sid: b.student_id, name: b.student, code: b.student_code, blocks: [], sold: 0, total: 0, online: null };
+  g.blocks.push(b); g.sold += b.sold; g.total += b.total; groupMap.set(key, g);
+}
+const codeOf = new Map(students.map((s) => [s.id, s.code]));
+const onlineOrders = new Map<number, { sid: number; name: string; kinds: (string | null)[]; amount: number }>();
+for (const t of all) if (t.order_id && t.seller_id && !t.void) {
+  const o = onlineOrders.get(t.order_id) ?? { sid: t.seller_id, name: t.buyer_name, kinds: [], amount: 0 };
+  o.kinds.push(t.type_name); o.amount += t.price ?? 0; onlineOrders.set(t.order_id, o);
+}
+for (const o of onlineOrders.values()) {
+  const key = `s${o.sid}`;
+  const seller = all.find((t) => t.seller_id === o.sid)?.seller ?? null;
+  const g = groupMap.get(key) ?? { key, sid: o.sid, name: seller, code: codeOf.get(o.sid) ?? null, blocks: [], sold: 0, total: 0, online: null };
+  g.online ??= { orders: 0, tickets: 0, amount: 0, buyers: [] };
+  g.online.orders++; g.online.tickets += o.kinds.length; g.online.amount += o.amount; g.online.buyers.push({ name: o.name, kinds: o.kinds });
+  groupMap.set(key, g);
+}
+const byStudent = [...groupMap.values()].sort((a, b) => (a.blocks.length ? 0 : 1) - (b.blocks.length ? 0 : 1) || (a.blocks.length ? 0 : (a.name ?? '').localeCompare(b.name ?? '')));
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const groupSum = (g: Group) => [g.blocks.length > 1 || g.online ? (g.blocks.length ? `${plural(g.blocks.length, 'block')} · ${g.sold} of ${g.total} sold` : '') : '', g.online ? `${g.online.tickets} online` : ''].filter(Boolean).join(' · ');
+const buyerLine = (b: { name: string; kinds: (string | null)[] }) => `${b.name} · ${several ? mix(b.kinds, true) : plural(b.kinds.length, 'ticket')}`;
 const on = !!e.tix_on;
 const several = types.length > 1;
 const priceIn = (c: number) => `$${(c / 100).toFixed(2)}`;
@@ -106,35 +127,47 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
   </div>
 
   <div data-panel="blocks" style="margin-top:18px">
-    {blocks.length ? (
-      <div class="tx-scroll"><table class="tx-table round">
+    {byStudent.length ? (
+      <div class="tx-scroll tx-blocks-wrap"><table class="tx-table round tx-blocks">
         <thead><tr><th>Student</th><th>Block</th><th>Tickets</th><th>Sold</th><th>Buyers on file</th><th>Printed</th><th></th></tr></thead>
-        {byStudent.map((g, gi) => (
-          <tbody class:list={['tx-group', { alt: gi % 2 === 1 }]} data-student-group={g.key} data-q={g.blocks.map((b) => `${b.letter} ${b.student ?? ''} ${b.student_code ?? ''} ${no4(b.first_no)} ${no4(b.last_no)}`).join(' ').toLowerCase()}>
-            {g.blocks.map((b, bi) => (
-              <tr data-block-row={b.id} data-student={b.student_id ?? ''}>
-                {bi === 0 && <td rowspan={g.blocks.length} class="tx-student-cell"><strong style="display:block">{b.student ?? 'No student'}</strong><small>{b.student_code ? `Seller code ${b.student_code.slice(0, 3)} ${b.student_code.slice(3)}` : ''}</small>{g.blocks.length > 1 && <small data-student-sum>{g.blocks.length} blocks · {g.sold} of {g.total} sold</small>}</td>}
-                <td><span class="tx-display" style="font-size:26px">{b.letter}</span></td>
+        {byStudent.map((g, gi) => {
+          const rows = g.blocks.length + (g.online ? 1 : 0);
+          const studentCell = <td rowspan={rows} class="tx-student-cell"><strong style="display:block">{g.name ?? 'No student'}</strong><small>{g.code ? `Seller code ${g.code.slice(0, 3)} ${g.code.slice(3)}` : ''}</small>{groupSum(g) && <small data-student-sum>{groupSum(g)}</small>}</td>;
+          return (
+          <tbody class:list={['tx-group', { alt: gi % 2 === 1 }]} data-student-group={g.key} data-q={[...g.blocks.map((b) => `${b.letter} ${no4(b.first_no)} ${no4(b.last_no)}`), g.name ?? '', g.code ?? '', ...(g.online?.buyers.map((x) => x.name) ?? [])].join(' ').toLowerCase()}>
+            <tr class="tx-ph-head" aria-hidden="true"><td colspan="7"><strong>{g.name ?? 'No student'}</strong>{g.code && <span>Seller code {g.code.slice(0, 3)} {g.code.slice(3)}</span>}{groupSum(g) && <small>{groupSum(g)}</small>}</td></tr>
+            {g.blocks.map((b, bi) => {
+              const printOff = !b.total ? 'This block is void' : b.sold >= b.total ? 'Every ticket in this block is sold' : '';
+              return (
+              <tr class="tx-block-row" data-block-row={b.id} data-student={b.student_id ?? ''}>
+                {bi === 0 && studentCell}
+                <td class="blk"><span class="tx-display" style="font-size:26px">{b.letter}</span></td>
                 <td class="num">#{no4(b.first_no)}–{no4(b.last_no)}{(several || b.kinds.length > 1) && b.mix && <small>{b.mix}</small>}</td>
-                <td>{!b.total ? <span class="tx-pill cream">Void</span> : b.kinds.length > 1 ? (
+                <td class="sold">{!b.total ? <span class="tx-pill cream">Void</span> : b.kinds.length > 1 ? (
                   <span class="tx-kind-bars">{b.kinds.map((k) => <><span class="k">{k.name}</span><span class:list={['tx-bar', { full: k.sold === k.total }]}><span><i style={`width:${Math.round(k.sold / k.total * 100)}%`}></i></span><strong>{k.sold}/{k.total}</strong></span></>)}</span>
                 ) : <span class:list={['tx-bar', { full: b.sold === b.total }]}><span><i style={`width:${Math.round(b.sold / b.total * 100)}%`}></i></span><strong>{b.sold}/{b.total}</strong></span>}</td>
-                <td style="font-size:14px">{b.buyers} of {b.sold}{b.buyers < b.sold && <span class="tx-missing"> · {b.sold - b.buyers} missing</span>}</td>
-                <td style="font-size:14px">{b.printed_at ? stamp(b.printed_at, false).split(',')[0] : <span class="tx-pill orange">Not printed</span>}</td>
+                <td class="buyers" style="font-size:14px"><span class="ph">Buyers on file </span>{b.buyers} of {b.sold}{b.buyers < b.sold && <span class="tx-missing"> · {b.sold - b.buyers} missing</span>}</td>
+                <td class="printed" style="font-size:14px">{b.printed_at ? <><span class="ph">Printed </span>{stamp(b.printed_at, false).split(',')[0]}</> : <span class="tx-pill orange">Not printed</span>}</td>
                 <td class="acts">
-                  {b.total && b.sold < b.total
-                    ? <a class="tx-btn white xs" href={`${base}/tickets/print?block=${b.id}`} target="_blank"><Fragment set:html={icon('print', 15)} />Print</a>
-                    : <button type="button" class="tx-btn white xs" disabled title={b.total ? 'Every ticket in this block is sold' : 'This block is void'}><Fragment set:html={icon('print', 15)} />Print</button>}
-                  <button type="button" class="tx-btn white xs" data-sales={b.id}><Fragment set:html={icon('list', 15)} />Sales</button>
-                  <button type="button" class="tx-more" data-menu={b.id} data-letter={b.letter} data-open={String(b.total - b.sold)} aria-label={`More for block ${b.letter}`}>⋯</button>
+                  <button type="button" class="tx-btn white xs tx-actions" data-menu={b.id} data-letter={b.letter} data-open={String(b.total - b.sold)} data-print={printOff ? '' : `${base}/tickets/print?block=${b.id}`} data-print-off={printOff} aria-haspopup="menu" aria-label={`Actions for block ${b.letter}`}>Actions <span aria-hidden="true">▾</span></button>
                 </td>
-              </tr>
-            ))}
-          </tbody>
-        ))}
+              </tr>);
+            })}
+            {g.online && (
+              <tr class="tx-online-row" data-online-row={g.sid}>
+                {!g.blocks.length && studentCell}
+                <td class="blk">{!g.blocks.length && <span class="tx-ph-hide">—</span>}<span class="tx-pill orange tx-online-pill"><Fragment set:html={icon('globe', 13)} />Online</span></td>
+                <td class="num"><span data-online-sum>{plural(g.online.orders, 'order')} · {plural(g.online.tickets, 'ticket')} · {money(g.online.amount)}</span>{g.online.buyers.map((x) => <small>{buyerLine(x)}</small>)}</td>
+                <td class="sold" style="font-size:14px;font-weight:700">{g.online.tickets} sold</td>
+                <td class="buyers" style="font-size:14px"><span class="ph">Buyers on file </span>{g.online.tickets} of {g.online.tickets}</td>
+                <td class="printed" style="font-size:14px">Online</td>
+                <td class="acts"><small>Paid on GiveButter</small></td>
+              </tr>)}
+          </tbody>);
+        })}
       </table></div>
     ) : <div class="tx-empty">No ticket blocks yet. Use <strong>Make ticket blocks</strong> to print numbered tickets for students to sell.</div>}
-    <p class="tx-help"><strong>Sales</strong> opens the block’s ticket list to type in who bought each one.{several && ' Each ticket’s type is printed on it, so Sold counts each type against what the block was printed with.'} <strong>⋯</strong> has Reassign, Take back unsold tickets and Void.</p>
+    <p class="tx-help"><strong>Actions</strong> has Print tickets, Sales (type in who bought each ticket), Reassign, Take back unsold tickets and Void.{several && ' Each ticket’s type is printed on it, so Sold counts each type against what the block was printed with.'} The <strong>Online</strong> line under a student lists the online orders credited to them (change those in Online orders).</p>
     <h3 class="tx-h3"><span class="tx-display">Latest online orders</span><span style="font-size:14px;font-weight:600">(Online orders tab)</span></h3>
     {pending.length > 0 && <p class="tx-waiting-note" data-waiting-note><span class="tx-pill orange">Waiting</span> {pending.length === 1 ? '1 order is' : `${pending.length} orders are`} waiting for GiveButter to confirm the payment. See <strong>Online orders</strong>.</p>}
     {latest.length ? <div class="tx-scroll"><table class="tx-table">

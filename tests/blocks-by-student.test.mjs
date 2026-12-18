@@ -1,5 +1,5 @@
 // Ticket blocks list one line per student (Bobbie, Dec 17, 2026): a student with several blocks shows their name once,
-// with each block (its own numbers, Print, Sales and ⋯) underneath; searching hides or shows the whole student.
+// with each block (its own numbers and Actions menu) underneath; searching hides or shows the whole student.
 // Checked against the database. Local test server + test D1; makes and removes its own data.
 import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -31,10 +31,10 @@ test('a student’s blocks are grouped under one line with their name once', asy
   const rows = (g) => [...g.body.matchAll(/data-block-row="(\d+)"/g)].map((m) => Number(m[1]));
   assert.deepEqual(rows(groups[0]), [blocks[0].id, blocks[2].id], 'both of One’s blocks in their group');
   assert.deepEqual(rows(groups[1]), [blocks[1].id]);
-  assert.equal(p.split(one.name).length - 1, 1, 'One’s name shown once');
+  assert.equal(p.replace(/<tr class="tx-ph-head"[\s\S]*?<\/tr>/g, '').split(one.name).length - 1, 1, 'One’s name shown once (plus the card header shown only on phones)');
   assert.match(groups[0].body, /2 blocks · 0 of 10 sold/);
   assert.doesNotMatch(groups[1].body, /data-student-sum/, 'no summary for a single block');
-  for (const b of blocks) assert.match(p, new RegExp(`data-menu="${b.id}"`), 'each block keeps its own ⋯ menu');
+  for (const b of blocks) assert.match(p, new RegExp(`data-menu="${b.id}"`), 'each block keeps its own Actions menu');
 });
 
 test('search hides or shows a student’s whole group', async () => {

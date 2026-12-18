@@ -132,7 +132,10 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   the block is void or every ticket is sold.
   Editors record who bought paper tickets in a block's Sales dialog.
   The Ticket blocks list has **one line per student** (Bobbie, Dec 17, 2026): name and seller code once ("2 blocks · 3 of 10 sold"), each of their
-  blocks underneath with its own numbers, Print, Sales and ⋯ (`<tbody data-student-group>`; search shows or hides the whole student).
+  blocks underneath with its own numbers and one **Actions** menu (Print tickets, Sales, Reassign, Take back unsold tickets, Void; Bobbie, Dec 17, 2026) (`<tbody data-student-group>`; search shows or hides the whole student).
+  Under a student's blocks an **Online** line lists the online orders credited to them ("2 orders · 3 tickets · $25", buyers underneath; void tickets left out);
+  a student who only sold online gets a group too. On phones (≤720px) each student is a card (`.tx-ph-head` header), nothing scrolls sideways.
+  The door list's Sold by is first initial + last name ("J. Stump", `stickerName`), with an Online tag for a student's online order (`tests/student-online-actions.test.mjs`).
   Bobbie had the student sign-in page (`/sell`) removed (Dec 12, 2026): students don't sign in; their code is only for crediting sales.
 - **Online:** Buy box → our checkout (`/events/<slug>/checkout`) saves a pending order → pay on **GiveButter** as a one-time
   donation (Bobbie's choice): the campaign’s donation link (one campaign can serve every event) gets `?amount=` and the order token as `utm_content` (`payUrl`).

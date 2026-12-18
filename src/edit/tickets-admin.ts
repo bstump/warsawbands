@@ -255,9 +255,14 @@ function init(root: HTMLElement) {
     ev.stopPropagation(); closeMenu();
     const id = Number(b.dataset.menu), letter = b.dataset.letter;
     menu = document.createElement('div'); menu.className = 'tx-menu'; menu.setAttribute('role', 'menu');
-    // Every ticket sold or void: nothing to reassign or take back (Bobbie, Dec 17, 2026).
+    // One Actions menu per block (Bobbie, Dec 17, 2026): Print tickets and Sales, then the rest.
+    // Every ticket sold or void: nothing to print, reassign or take back (Bobbie, Dec 17, 2026).
     const done = Number(b.dataset.open) === 0 ? ' disabled title="Every ticket in this block is sold or void"' : '';
-    menu.innerHTML = `<button type="button" role="menuitem" data-m="reassign"${done}>Reassign to another student</button><button type="button" role="menuitem" data-m="takeback"${done}>Take back unsold tickets</button><button type="button" role="menuitem" class="danger" data-m="void">Void block ${esc(letter)}</button>`;
+    const printOff = b.dataset.printOff ? ` disabled title="${esc(b.dataset.printOff)}"` : '';
+    const sold = Number(b.dataset.open) === 0 && !b.dataset.printOff?.includes('void') ? '<p class="tx-menu-note">Every ticket is sold</p>' : '';
+    menu.innerHTML = `${sold}<button type="button" role="menuitem" data-m="print"${printOff}>Print tickets</button><button type="button" role="menuitem" data-m="sales">Sales</button><hr>`
+      + `<button type="button" role="menuitem" data-m="reassign"${done}>Reassign to another student</button><button type="button" role="menuitem" data-m="takeback"${done}>Take back unsold tickets</button><hr>`
+      + `<button type="button" role="menuitem" class="danger" data-m="void">Void block ${esc(letter)}</button>`;
     const r = b.getBoundingClientRect();
     menu.style.top = `${r.bottom + window.scrollY + 6}px`; menu.style.left = `${Math.max(8, r.right + window.scrollX - 240)}px`;
     document.body.append(menu);
@@ -265,6 +270,8 @@ function init(root: HTMLElement) {
       const it = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-m]'); if (!it || it.disabled) return;
       const m = it.dataset.m; closeMenu();
       try {
+        if (m === 'print') { window.open(b.dataset.print, '_blank'); return; }
+        if (m === 'sales') return openSales(id);
         if (m === 'reassign') return reassign(id, letter!);
         if (m === 'takeback') {
           if (!confirm(`Take back block ${letter}’s unsold tickets? They won’t work at the door any more.`)) return;
@@ -408,9 +415,9 @@ function init(root: HTMLElement) {
     });
   }
 
-  root.querySelectorAll<HTMLButtonElement>('[data-sales]').forEach((b) => b.addEventListener('click', async () => {
+  async function openSales(blockId: number) {
     let data: { block: { letter: string; student: string | null; first_no: number; last_no: number }; tickets: { id: number; no: number; buyer_name: string; buyer_contact: string; paid_by: string | null; sold_at: string | null; void: number; checked_in_at: string | null; type_id: number | null; type_name: string | null; price: number | null }[] };
-    try { data = await api('tix-block', { block: Number(b.dataset.sales) }); } catch (e) { toast((e as Error).message, true); return; }
+    try { data = await api('tix-block', { block: blockId }); } catch (e) { toast((e as Error).message, true); return; }
     const several = types.length > 1;
     // " · 15 Adult · 10 Child": what the block was printed with.
     const blockMix = (ts: { type_name: string | null; void: number }[]) => {
@@ -445,7 +452,7 @@ function init(root: HTMLElement) {
       }));
       const untyped = several ? rows.filter((r) => r.sold && !r.type_id).length : 0;
       if (untyped) { toast(`Pick the type for ${untyped === 1 ? 'the ticket' : `the ${untyped} tickets`} marked sold.`, true); return; }
-      try { await api('tix-block-sales', { block: Number(b.dataset.sales), rows }); d.close(); reload(); } catch (e) { toast((e as Error).message, true); }
+      try { await api('tix-block-sales', { block: blockId, rows }); d.close(); reload(); } catch (e) { toast((e as Error).message, true); }
     });
-  }));
+  }
 }
