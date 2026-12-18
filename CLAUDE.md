@@ -216,8 +216,7 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   Scale up with `LOAD_RATE=20 LOAD_ORDERS=500 npm test -- tests/load-orders.test.mjs` (passed Dec 17, 2026).
 - **Door:** `/events/<slug>/scan` (editors) reads QR codes with the camera (jsQR). The ticket list is saved on the phone, so it keeps
   working offline; check-ins queue and sync later. The bar shows when the list was last updated. Printable door list too (Bobbie had the spreadsheet download removed): buyers by last name, then **Online tickets by number** (one line per online order in ticket-number order, so a ticket is easy to find by its number; Bobbie, Dec 17, 2026), then tickets with no buyer on file.
-- **Proposal Worker (to be removed now that tickets are live):** wrangler env `tickets` → `warsawbands-tickets` on workers.dev with its own D1 copy (`warsawbands-tickets`), no
-  domains, no cron. Deploy with `npm run deploy:tickets` (the env is chosen at build time via `CLOUDFLARE_ENV`).
+- **Proposal Worker removed** (Dec 17, 2026): the `warsawbands-tickets` Worker, its D1 copy and the wrangler env `tickets` / `npm run deploy:tickets` are gone. It shared the real R2 bucket `warsawbands-media`, which stays.
 
 ## Working with Bobbie
 

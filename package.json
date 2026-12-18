@@ -15,7 +15,6 @@
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
     "deploy": "wrangler deploy && wrangler d1 migrations apply DB --remote",
-    "deploy:tickets": "CLOUDFLARE_ENV=tickets astro build && wrangler deploy && wrangler d1 migrations apply DB --remote",
     "types": "wrangler types",
     "astro": "astro"
   },
