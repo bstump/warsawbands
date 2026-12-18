@@ -16,6 +16,7 @@ import { sanitizeHtml } from '../../lib/sanitize';
 import { webUrl } from '../../lib/safe-url';
 import { getContacts, saveContacts } from '../../lib/contacts';
 import * as T from '../../lib/tickets';
+import { setFeatured, featurable } from '../../lib/featured';
 import { sendTicketEmail } from '../../lib/ticket-mail';
 
 const DB = () => env.DB;
@@ -163,6 +164,14 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         const emailed = r.email ? await sendTicketEmail(r.token, url.origin) : false;
         return json({ ok: true, issued: r.issued, short: r.short, emailed });
       }
+      // The featured event on the home page (Bobbie, Dec 17, 2026): one at a time, live at once.
+      case 'feature': {
+        const ev = b.event === null || b.event === undefined || b.event === '' ? null : Number(b.event);
+        if (ev !== null && !(Number.isInteger(ev) && ev > 0)) return fail('Pick an event.');
+        try { await setFeatured(ev); } catch (x) { return fail((x as Error).message); }
+        return json({ ok: true });
+      }
+      case 'featurable': return json({ events: await featurable() });
       case 'tix-order-credit': { // credit an online order to a student after the sale (Bobbie, Dec 17, 2026)
         const sid = b.student === null || b.student === undefined || b.student === '' ? null : Number(b.student);
         if (sid !== null && !(Number.isInteger(sid) && sid > 0)) return fail('Pick a student.');

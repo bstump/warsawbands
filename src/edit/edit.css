@@ -153,3 +153,6 @@ a.e-icon { text-decoration: none; }
 .mblocks { flex-direction: column; align-items: flex-start; }
 .mtype { display: flex; align-items: center; gap: 10px; margin-left: 28px; }
 .mtype strong { display: inline; }
+.e-outline { outline: 3px dashed #111; outline-offset: -10px; }
+body.preview .e-outline { outline: none; }
+.e-pill.e-on { background: #111; color: #fbefc4; }

@@ -5,6 +5,8 @@ import Header from '../components/Header.astro';
 import { getPage, listPages, listEvents, listSponsors, getSetting, DEFAULT_HOME, DEFAULT_SITE } from '../lib/db';
 import { loadDrafts } from '../lib/drafts';
 import { fmtMon, fmtDay, fmtTime } from '../lib/format';
+import { featuredForHome } from '../lib/featured';
+import { icon } from '../lib/icons';
 
 const editing = !!Astro.locals.user;
 const drafts = await loadDrafts(editing);
@@ -21,6 +23,13 @@ const boosters = about.find((p) => p.slug === 'band-boosters');
 const highlights = [0, 1, 2].map((i) => home.highlights[i] ?? { title: '', body: '' });
 const dow = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
 const sponsors = tiers.flatMap((t) => t.sponsors);
+// The featured event, right under the hero (Bobbie, Dec 17, 2026; mockup "Proposal A · Ticket band").
+const feat = await featuredForHome();
+const fe = feat ? drafts.apply('event', feat.event) : null;
+const feDate = fe ? new Date(`${fe.date}T12:00:00Z`) : null;
+const feDow = (o: Intl.DateTimeFormatOptions) => feDate!.toLocaleDateString('en-US', { ...o, timeZone: 'UTC' });
+const feMeta = fe ? [feDow({ weekday: 'long', month: 'short', day: 'numeric' }), fe.time_tbd || !fe.time ? 'Time TBD' : fmtTime(fe.time, 0), fe.location || [fe.city, fe.state].filter(Boolean).join(', ')].filter(Boolean).join(' · ') : '';
+const feCloses = feat?.closes ? (() => { const [d, t] = feat.closes!.split('T'); const day = new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }); const [h, m] = t.split(':').map(Number); return `${day}, ${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'AM' : 'PM'}`; })() : '';
 ---
 <Layout description={homePage?.summary || site.tagline} image={homePage?.hero_image} editLabel="Home">
   <section class="block b-orange hero clip">
@@ -38,6 +47,30 @@ const sponsors = tiers.flatMap((t) => t.sponsors);
       </div>
     </div>
   </section>
+
+  {fe ? (
+    <section class:list={['block b-cream sec feat', { 'e-outline': editing }]} data-featured={fe.id}>
+      {editing && <div class="e-tools feat-ctl"><span class="e-badge">Featured event</span><button type="button" class="e-pill" data-act="feature-pick" data-current={fe.id}>Change featured event</button><button type="button" class="e-pill e-danger" data-act="feature-remove" data-title={fe.title}>Remove</button></div>}
+      <div class="wrap feat-row">
+        <div class="feat-top">
+          <div class="feat-tile" aria-label={feDow({ weekday: 'long', month: 'long', day: 'numeric' })}><small>{feDow({ month: 'short' })}</small><b>{feDow({ day: 'numeric' })}</b><span>{feDow({ weekday: 'short' })}</span></div>
+          <div class="feat-head"><p class="eyebrow feat-eyebrow">Featured event</p><h2 class="display">{fe.title}</h2></div>
+        </div>
+        <div class="feat-main">
+          <p class="feat-meta">{feMeta}</p>
+          {feat!.sentence && <p class="feat-desc">{feat!.sentence}</p>}
+          {feat!.prices && <p class="feat-price"><Fragment set:html={icon('ticket', 22)} />{feat!.prices}</p>}
+        </div>
+        <div class="feat-act">
+          {feat!.buy && <a class="btn btn-orange feat-buy" href={`/events/${fe.slug}#buy`}><Fragment set:html={icon('ticket', 18)} />Buy tickets</a>}
+          <a class="btn feat-details" href={`/events/${fe.slug}`}>Details</a>
+          {feCloses && <p class="feat-note">Online sales end {feCloses}</p>}
+        </div>
+      </div>
+    </section>
+  ) : editing && (
+    <section class="block b-cream e-only feat-empty"><div class="wrap"><button type="button" class="e-pill" data-act="feature-pick">+ Feature an event on the home page</button></div></section>
+  )}
 
   <section class="block b-ink sec">
     <div class="wrap words">

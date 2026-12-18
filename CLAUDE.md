@@ -27,6 +27,13 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   Band Boosters `band-boosters-trailer.webp` (J), Concert Band `concert-band-winds.webp` (K3), Jazz Band `jazz-band-stage.webp` (Z1),
   Marching Band `marching-band-block.webp` (M2), Winter Percussion `winter-percussion-show.webp` (P2), all in `public/images/`.
   Options are on canvas pages "Pep Band image", "Band Boosters image" and "Ensemble images". Winter Guard still uses a photo.
+  Events: Fish Fry (Jan 29, 2027) `fish-fry-platter.webp` (option C, top-down platter; set in `events.image`; options on canvas page "Fish Fry image").
+- **Featured event on the home page** (Bobbie chose option A "Ticket band", Dec 17, 2026; canvas page "Public site", row "featured event"):
+  a cream block right under the hero (date tile, title, date · time · place, first sentence, prices, Buy tickets → `/events/<slug>#buy`
+  when online sales are open, Details, "Online sales end …"). One event at a time, in the `featured` setting (`src/lib/featured.ts`),
+  live at once: "Show on the home page" on the event page (published, upcoming events only) or Change featured event / Remove on the
+  home page in edit mode (Remove and replacing another ask first). It leaves the home page by itself after the event or if hidden.
+  `tests/featured-event.test.mjs`.
 - All styles are in `src/styles/global.css` (public) and `src/edit/edit.css` (editor UI only).
 
 ## How editing works (no separate admin area)

@@ -10,6 +10,7 @@ import BuyBox from '../../components/BuyBox.astro';
 import { getTicketEvent, onlineStatus, money, guardedStudentByCode } from '../../lib/tickets';
 import { SELLER_COOKIE, SELLER_COOKIE_DAYS, cleanSellerCode } from '../../lib/seller-link';
 import { icon } from '../../lib/icons';
+import { featuredId, eventTitle } from '../../lib/featured';
 
 const editing = !!Astro.locals.user;
 const raw = await getEvent(Astro.params.slug!, editing);
@@ -25,6 +26,9 @@ const ens = ensembles.find((p) => p.id === event.page_id);
 const groupTitle = ens?.title ?? event.page_title;
 const groupSlug = ens?.slug ?? event.page_slug;
 const isPast = event.date < today();
+// "Show on the home page" (Bobbie, Dec 17, 2026): one featured event at a time.
+const featId = editing ? await featuredId() : null;
+const featOther = featId && featId !== event.id ? (await eventTitle(featId)) : null;
 const origin = (Astro.site ?? Astro.url).origin;
 const others = drafts.all('event', more).filter((e) => e.id !== event.id).slice(0, 3);
 const place = event.location || `${event.city}, ${event.state}`;
@@ -64,6 +68,9 @@ const priceTag = !prices.length ? '' : prices.length === 1 ? ` · ${money(prices
           {editing && (
             <span class="e-tools">
               <button type="button" class="e-pill" data-act={event.published ? 'hide' : 'show'} data-ref={ref}>{event.published ? 'Published · Hide' : event.sync_state === 'pending' ? 'From ParentSquare · Approve' : event.sync_state === 'removed' ? 'Removed from ParentSquare · Show' : (event.is_new ? 'Draft · not live yet' : 'Hidden · Show')}</button>
+              {!isPast && (event.published
+                ? <button type="button" class:list={['e-pill', { 'e-on': featId === event.id }]} data-act="feature" data-event={event.id} data-on={featId === event.id ? '1' : '0'} data-other={featOther ?? undefined} title="One event at a time. It comes off the home page by itself after the event.">{featId === event.id ? '★ On the home page · Remove' : 'Show on the home page'}</button>
+                : <button type="button" class="e-pill" disabled title="Publish the event first">Show on the home page</button>)}
             </span>
           )}
         </div>

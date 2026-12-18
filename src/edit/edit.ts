@@ -155,6 +155,20 @@ function dialog(html: string, onSubmit: (fd: FormData, d: HTMLDialogElement) => 
   return d;
 }
 
+/** Pick the featured event from the upcoming published events. */
+async function featurePick(current: number | null) {
+  const { events } = await api<{ events: { id: number; title: string; date: string }[] }>('featurable');
+  if (!events.length) { toast('There are no upcoming published events to feature.', true); return; }
+  const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+  dialog(`
+    <h2>Featured event</h2>
+    <label class="field">Show on the home page<select name="event">${events.map((e) => `<option value="${e.id}" ${e.id === current ? 'selected' : ''}>${esc(e.title)} · ${esc(day(e.date))}</option>`).join('')}</select><small>One event at a time. It comes off the home page by itself after the event.</small></label>
+    <div class="acts"><button class="btn btn-cream btn-sm" value="cancel" formnovalidate>Cancel</button><button class="btn btn-ink btn-sm" type="submit">Feature it</button></div>`,
+  async (fd) => {
+    try { await api('feature', { event: Number(fd.get('event')) }); } catch (e) { toast((e as Error).message, true); return false; }
+    reload();
+  });
+}
 function eventDetails(info: any) {
   const ens = (info.ensembles as { id: number; title: string }[]).map((p) => `<option value="${p.id}" ${p.id === info.page_id ? 'selected' : ''}>${esc(p.title)}</option>`).join('');
   dialog(`
@@ -259,6 +273,17 @@ document.addEventListener('click', async (e) => {
     if (MOVE[act]) { await api('move', { ref, dir: Number(b.dataset.dir) }); reload(); return; }
     if (act === 'add-section') { await api('add-section', { ref, type: b.dataset.type, heading: b.dataset.heading }); reload(); return; }
     if (act === 'event-details') { eventDetails(JSON.parse(b.dataset.json!)); return; }
+    // The featured event on the home page (Bobbie, Dec 17, 2026): one at a time, live at once.
+    if (act === 'feature-pick') { featurePick(Number(b.dataset.current) || null); return; }
+    if (act === 'feature-remove') {
+      if (!confirm(`Take ${b.dataset.title} off the home page? It stays on the Events page.`)) return;
+      await api('feature', { event: null }); reload(); return;
+    }
+    if (act === 'feature') {
+      if (b.dataset.on === '1') { if (!confirm('Take this event off the home page? It stays on the Events page.')) return; await api('feature', { event: null }); }
+      else { if (b.dataset.other && !confirm(`${b.dataset.other} is on the home page now. Show this event there instead?`)) return; await api('feature', { event: Number(b.dataset.event) }); }
+      reload(); return;
+    }
     if (act === 'sponsor-edit') { sponsorEdit(JSON.parse(b.dataset.json!), JSON.parse(b.dataset.tiers || '[]')); return; }
     if (act === 'media-add') {
       const files = await pickFiles(true); if (!files.length) return;
