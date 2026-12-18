@@ -156,6 +156,12 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         const emailed = r.email ? await sendTicketEmail(r.token, url.origin) : false;
         return json({ ok: true, issued: r.issued, short: r.short, emailed });
       }
+      case 'tix-order-credit': { // credit an online order to a student after the sale (Bobbie, Dec 17, 2026)
+        const sid = b.student === null || b.student === undefined || b.student === '' ? null : Number(b.student);
+        if (sid !== null && !(Number.isInteger(sid) && sid > 0)) return fail('Pick a student.');
+        try { await T.creditOrder(Number(b.event), Number(b.order), sid); } catch (x) { return fail((x as Error).message); }
+        return json({ ok: true });
+      }
       case 'tix-resend': {
         const o = await DB().prepare('SELECT token FROM ticket_orders WHERE id = ?').bind(Number(b.order)).first<{ token: string }>();
         if (!o) return fail('That order is gone.', 404);

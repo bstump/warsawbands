@@ -46,7 +46,8 @@ test('every pending order of the event is listed once, newest first, with contac
   const later = rowOf(html, rows[0].id), early = rowOf(html, rows[1].id);
   for (const s of ['Lee Later', rows[0].email, '574-555-0101', '1 × Adult · 2 × Child', amp(one.name), '$24']) assert.ok(later.includes(s), `Lee's row shows ${s}`);
   for (const s of ['Pat Early', rows[1].email, '2 × Adult', '$24']) assert.ok(early.includes(s), `Pat's row shows ${s}`);
-  assert.match(early, /<td[^>]*>—<\/td>/, 'no seller: a dash');
+  assert.match(early, /<td data-credit-cell[^>]*>—<button[^>]*data-credit="\d+"[^>]*>Credit a student<\/button><\/td>/, 'no seller: a dash, and Credit a student');
+  assert.match(later, /<td data-credit-cell[^>]*>[^<]+<button[^>]*>Change<\/button><\/td>/, 'a seller: their name, and Change');
   assert.match(html, /data-tab="orders"[^>]*>Online orders · 0 · 2 waiting<\/button>/);
   assert.match(html, /2 orders are waiting for GiveButter to confirm the payment/);
   assert.ok(html.includes('No paid online orders yet.') && !html.includes('No online orders yet.'), 'the empty paid list doesn’t say there are no orders');

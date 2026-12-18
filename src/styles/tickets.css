@@ -339,7 +339,10 @@
 /* Actions menu per block (Bobbie, Dec 17, 2026) */
 .tx-menu hr { border: 0; border-top: 1.5px solid #eadfc0; margin: 4px 6px; }
 .tx-menu .tx-menu-note { margin: 4px 12px 6px; font-size: 12px; font-weight: 700; color: #5a4b3c; }
-.tx-actions { white-space: nowrap; }
+.tx-table .tx-actions { display: inline-flex; flex-wrap: nowrap; white-space: nowrap; }
+/* The Actions buttons and "Paid on GiveButter" share one centered column (Bobbie, Dec 17, 2026) */
+.tx-blocks td.acts { width: 140px; text-align: center; }
+.tx-blocks td.acts small { margin-top: 0; font-weight: 700; }
 .tx-actions span { font-size: 11px; margin-left: 2px; }
 /* A student's online orders, under their blocks */
 .tx-table tbody.tx-group tr.tx-online-row td { background: #fffdf5; }
@@ -370,9 +373,14 @@
   .tx-table.tx-blocks td.sold { grid-column: 1 / -1; grid-row: 2; }
   .tx-table.tx-blocks td.buyers { grid-column: 1 / 3; grid-row: 3; }
   .tx-table.tx-blocks td.printed { grid-column: 3; grid-row: 3; text-align: right; }
+  .tx-table.tx-blocks td.acts { width: auto; }
+  .tx-table.tx-blocks tr.tx-online-row td.sold, .tx-table.tx-blocks tr.tx-online-row td.printed { display: none; }
   .tx-table.tx-blocks tr.tx-online-row td.num { grid-column: 2 / -1; }
-  .tx-table.tx-blocks tr.tx-online-row td.acts, .tx-table.tx-blocks tr.tx-online-row td.sold, .tx-table.tx-blocks tr.tx-online-row td.printed { display: none; }
-  .tx-table.tx-blocks tr.tx-online-row td.buyers { grid-column: 1 / -1; }
+  .tx-table.tx-blocks tr.tx-online-row td.buyers { grid-column: 1 / 3; grid-row: 2; }
+  .tx-table.tx-blocks tr.tx-online-row td.acts { grid-column: 3; grid-row: 2; text-align: right; }
   .tx-table.tx-blocks .tx-bar { width: 100%; }
 }
 @media (max-width: 720px) { .tx-table.tx-blocks .tx-bar > span { flex: 1; width: auto; } }
+
+/* Credit an online order to a student after the sale */
+.tx-link { display: block; margin-top: 4px; padding: 0; border: 0; background: none; font: 700 12px var(--body); color: var(--orange-dark, #b8460f); text-decoration: underline; cursor: pointer; }

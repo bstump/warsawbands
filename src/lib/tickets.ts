@@ -811,6 +811,23 @@ export async function markOrderPaid(eventId: number, orderId: number, gbId: unkn
   const after = await DB().prepare('SELECT short FROM ticket_orders WHERE id = ?').bind(o.id).first<Pick<Order, 'short'>>();
   return { token: o.token, email: o.email, issued: n, short: shortOf(after ?? { short: null }).qty };
 }
+/**
+ * Credit an online order to a student after the sale, or change or remove who it's credited to (Bobbie, Dec 17, 2026).
+ * The order and every ticket on it change together (one batch). Only a student on the list (not hidden); a refused
+ * request changes nothing.
+ */
+export async function creditOrder(eventId: number, orderId: number, studentId: number | null) {
+  const o = await DB().prepare('SELECT id FROM ticket_orders WHERE id = ? AND event_id = ?').bind(orderId, eventId).first<{ id: number }>();
+  if (!o) throw new Error('That order is gone.');
+  if (studentId !== null) {
+    const st = await DB().prepare('SELECT id FROM students WHERE id = ? AND active = 1').bind(studentId).first();
+    if (!st) throw new Error('That student isn’t on the students list.');
+  }
+  await DB().batch([
+    DB().prepare('UPDATE ticket_orders SET seller_id = ? WHERE id = ? AND event_id = ?').bind(studentId, orderId, eventId),
+    DB().prepare('UPDATE tickets SET seller_id = ? WHERE order_id = ? AND event_id = ?').bind(studentId, orderId, eventId),
+  ]);
+}
 export async function listPendingOrders(eventId: number) {
   const [{ results }, types] = await Promise.all([
     DB().prepare(`SELECT o.*, s.name AS seller FROM ticket_orders o LEFT JOIN students s ON s.id = o.seller_id

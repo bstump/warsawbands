@@ -167,7 +167,7 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
         })}
       </table></div>
     ) : <div class="tx-empty">No ticket blocks yet. Use <strong>Make ticket blocks</strong> to print numbered tickets for students to sell.</div>}
-    <p class="tx-help"><strong>Actions</strong> has Print tickets, Sales (type in who bought each ticket), Reassign, Take back unsold tickets and Void.{several && ' Each ticket’s type is printed on it, so Sold counts each type against what the block was printed with.'} The <strong>Online</strong> line under a student lists the online orders credited to them (change those in Online orders).</p>
+    <p class="tx-help"><strong>Actions</strong> has Print tickets, Sales (type in who bought each ticket), Reassign, Take back unsold tickets and Void.{several && ' Each ticket’s type is printed on it, so Sold counts each type against what the block was printed with.'} The <strong>Online</strong> line under a student lists the online orders credited to them. To credit an online order to a student, or change who it counts for, use <strong>Credit a student</strong> or <strong>Change</strong> under Credit to in Online orders.</p>
     <h3 class="tx-h3"><span class="tx-display">Latest online orders</span><span style="font-size:14px;font-weight:600">(Online orders tab)</span></h3>
     {pending.length > 0 && <p class="tx-waiting-note" data-waiting-note><span class="tx-pill orange">Waiting</span> {pending.length === 1 ? '1 order is' : `${pending.length} orders are`} waiting for GiveButter to confirm the payment. See <strong>Online orders</strong>.</p>}
     {latest.length ? <div class="tx-scroll"><table class="tx-table">
@@ -176,7 +176,7 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
         <tr>
           <td><strong style="display:block">{o.name}</strong><small>{o.email}</small></td>
           <td style="font-weight:700">{o.mix ? <>{o.mix}<small style="font-weight:500">#{ranges(o.nums)}</small></> : <>{o.qty} · <span style="font-weight:500">#{ranges(o.nums)}</span></>}</td>
-          <td>{o.seller ?? '—'}</td>
+          <td data-credit-cell>{o.seller ?? '—'}<button type="button" class="tx-link" data-credit={o.id} data-name={o.name} data-seller={o.seller_id ? String(o.seller_id) : ''}>{o.seller ? 'Change' : 'Credit a student'}</button></td>
           <td style="font-size:14px">{stamp(o.paid_at ?? o.created_at, false)}</td>
           <td style="font-weight:800">{o.status === 'refunded' ? <span class="tx-pill cream">Refunded</span> : <>{money(o.amount)} <span class="tx-pill green">Card</span>{donationOf(o) > 0 && <small data-gift>incl. {money(donationOf(o))} donation</small>}{shortOf(o).qty > 0 && <small class="tx-short-note" data-short-note>Paid {money(o.amount)} of {money(o.amount + shortOf(o).amount)} · {shortOf(o).qty} {shortOf(o).qty === 1 ? 'ticket' : 'tickets'} short</small>}{o.refunded > 0 && <small>{money(o.refunded)} refunded</small>}</>}</td>
           <td class="acts">{o.status === 'refunded' ? null : <><button type="button" class="tx-btn white xs" data-resend={o.id}>Resend</button> <a class="tx-btn white xs" href={gbTxUrl(o.gb_tid)} target="_blank" rel="noopener">Refund</a></>}</td>
@@ -194,7 +194,7 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
           <tr data-pending={o.id} data-q={`${o.name} ${o.email} ${o.phone} ${o.seller ?? ''} ${o.ordered}`.toLowerCase()}>
             <td><strong style="display:block">{o.name}</strong><small>{o.email}{o.phone && ` · ${o.phone}`}</small></td>
             <td style="font-weight:700">{o.ordered}</td>
-            <td>{o.seller ?? '—'}</td>
+            <td data-credit-cell>{o.seller ?? '—'}<button type="button" class="tx-link" data-credit={o.id} data-name={o.name} data-seller={o.seller_id ? String(o.seller_id) : ''}>{o.seller ? 'Change' : 'Credit a student'}</button></td>
             <td style="font-size:14px">{stamp(o.created_at, false)}</td>
             <td style="font-weight:800">{money(o.amount)} <span class="tx-pill orange">Waiting</span>{donationOf(o) > 0 && <small data-gift>incl. {money(donationOf(o))} donation</small>}</td>
             <td class="acts"><a class="tx-btn white xs" href={gbTxUrl(null)} target="_blank" rel="noopener">Check GiveButter</a> <button type="button" class="tx-btn white xs" data-order-paid={o.id} data-name={o.name} data-amount={o.amount} data-ordered={o.ordered}>Mark paid</button> <button type="button" class="tx-btn white xs" data-order-delete={o.id} data-name={o.name}>Delete</button></td>
@@ -208,7 +208,7 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
         <tr data-q={`${o.name} ${o.email} ${o.phone} ${o.seller ?? ''} ${o.nums.map(no4).join(' ')}`.toLowerCase()}>
           <td><strong style="display:block">{o.name}</strong><small>{o.email}{o.phone && ` · ${o.phone}`}</small></td>
           <td style="font-weight:700">{o.mix ? <>{o.mix}<small style="font-weight:500">#{ranges(o.nums)}</small></> : <>{o.qty} · <span style="font-weight:500">#{ranges(o.nums)}</span></>}</td>
-          <td>{o.seller ?? '—'}</td>
+          <td data-credit-cell>{o.seller ?? '—'}<button type="button" class="tx-link" data-credit={o.id} data-name={o.name} data-seller={o.seller_id ? String(o.seller_id) : ''}>{o.seller ? 'Change' : 'Credit a student'}</button></td>
           <td style="font-size:14px">{stamp(o.paid_at ?? o.created_at, false)}</td>
           <td style="font-weight:800">{o.status === 'refunded' ? <span class="tx-pill cream">Refunded</span> : <>{money(o.amount)} <span class="tx-pill green">Card</span>{donationOf(o) > 0 && <small data-gift>incl. {money(donationOf(o))} donation</small>}{shortOf(o).qty > 0 && <small class="tx-short-note" data-short-note>Paid {money(o.amount)} of {money(o.amount + shortOf(o).amount)} · {shortOf(o).qty} {shortOf(o).qty === 1 ? 'ticket' : 'tickets'} short</small>}{o.refunded > 0 && <small>{money(o.refunded)} refunded</small>}</>}</td>
           <td class="acts">{o.status === 'refunded' ? null : <><button type="button" class="tx-btn white xs" data-resend={o.id}>Resend</button> <a class="tx-btn white xs" href={gbTxUrl(o.gb_tid)} target="_blank" rel="noopener">Refund</a></>}</td>

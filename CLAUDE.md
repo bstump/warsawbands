@@ -134,7 +134,9 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   The Ticket blocks list has **one line per student** (Bobbie, Dec 17, 2026): name and seller code once ("2 blocks · 3 of 10 sold"), each of their
   blocks underneath with its own numbers and one **Actions** menu (Print tickets, Sales, Reassign, Take back unsold tickets, Void; Bobbie, Dec 17, 2026) (`<tbody data-student-group>`; search shows or hides the whole student).
   Under a student's blocks an **Online** line lists the online orders credited to them ("2 orders · 3 tickets · $25", buyers underneath; void tickets left out);
-  a student who only sold online gets a group too. On phones (≤720px) each student is a card (`.tx-ph-head` header), nothing scrolls sideways.
+  a student who only sold online gets a group too. Its "Paid on GiveButter" note is centered in the same column as the Actions buttons.
+  An online order can be credited to a student after the sale, or changed or un-credited ("Credit a student" / "Change" under Credit to;
+  `tix-order-credit` → `creditOrder`, order + its tickets in one batch, only active students; Bobbie, Dec 17, 2026). On phones (≤720px) each student is a card (`.tx-ph-head` header), nothing scrolls sideways.
   The door list's Sold by is first initial + last name ("J. Stump", `stickerName`), with an Online tag for a student's online order (`tests/student-online-actions.test.mjs`).
   Bobbie had the student sign-in page (`/sell`) removed (Dec 12, 2026): students don't sign in; their code is only for crediting sales.
 - **Online:** Buy box → our checkout (`/events/<slug>/checkout`) saves a pending order → pay on **GiveButter** as a one-time
@@ -217,7 +219,8 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   `sql()` reads/writes that database file directly (`node:sqlite`), not through wrangler. One file: `npm test -- tests/x.test.mjs`.
   Tests make and remove their own data via `tests/helpers/local.mjs`
   (`makeFixture`/`cleanup`: a tagged test event, students and admin sign-in), so they never touch real data.
-  **Run the test suite in a background agent** (Bobbie, Dec 17, 2026) so the conversation isn't tied up waiting.
+  **Run the test suite in a background agent** (Bobbie, Dec 17, 2026) so the conversation isn't tied up waiting. While working, run only the
+  affected files; the push (its pre-push hook) is the one full run: don't run the whole suite separately before pushing (Bobbie: "double running tests").
   Browser tests use Playwright (dev dependency) via `launchBrowser()` in the helpers (e.g. `tests/edit-no-jump.test.mjs`).
 - Work on `main` (Bobbie doesn't want a separate branch). Bobbie commits/pushes from VS Code.
 - Keep the mockups and the built site in sync when the design changes.

@@ -138,3 +138,75 @@ test('the door list: Sold by is first initial + last name, with an Online tag fo
   assert.doesNotMatch(html, /Z\. O\.|One O\./, 'never the old first name + last initial');
   assert.match(html, /Block [A-Z]+ · Z\. One/, 'tickets with no buyer on file use the same name style');
 });
+
+// Crediting an online order to a student after the sale (Bobbie, Dec 17, 2026): set, change or remove who it counts
+// for. The order and all its tickets change together; refusals change nothing.
+const credit = (order, student, event = f.event.id) => edit(f, { action: 'tix-order-credit', event, order, student });
+const sellersOf = (orderId) => {
+  const [[o], tix] = sql(`SELECT seller_id FROM ticket_orders WHERE id = ${orderId}; SELECT DISTINCT seller_id FROM tickets WHERE order_id = ${orderId}`);
+  return [o.seller_id, tix.map((t) => t.seller_id)];
+};
+const everything = () => sql(`SELECT id, seller_id FROM ticket_orders WHERE event_id = ${f.event.id} ORDER BY id; SELECT id, seller_id FROM tickets WHERE event_id = ${f.event.id} ORDER BY id`);
+
+test('an online order with no student can be credited later; changed; removed; only that order changes', async () => {
+  const [[o]] = sql(`SELECT id FROM ticket_orders WHERE event_id = ${f.event.id} AND name = 'No Seller'`);
+  assert.deepEqual(sellersOf(o.id), [null, [null]]);
+  const [orders0, tickets0] = everything();
+  assert.equal((await credit(o.id, two.id)).status, 200);
+  assert.deepEqual(sellersOf(o.id), [two.id, [two.id]]);
+  const [orders1, tickets1] = everything();
+  const ids = new Set(sql(`SELECT id FROM tickets WHERE order_id = ${o.id}`)[0].map((t) => t.id));
+  assert.deepEqual(orders1.filter((r) => r.id !== o.id), orders0.filter((r) => r.id !== o.id), 'no other order changed');
+  assert.deepEqual(tickets1.filter((t) => !ids.has(t.id)), tickets0.filter((t) => !ids.has(t.id)), 'no other ticket changed');
+  // It now shows in Two's Online line, and on the door list under Two.
+  assert.match(text(groupsOf(await panel())[`s${two.id}`]), /2 orders · 4 tickets · \$30/);
+  assert.match(await (await fetch(`${BASE}/events/${f.event.slug}/tickets/door-list`, { headers: { Cookie: f.cookie } })).text(), /Seller, No<\/td>[\s\S]*?Z\. Two/);
+  // Change it, then remove it.
+  assert.equal((await credit(o.id, one.id)).status, 200);
+  assert.deepEqual(sellersOf(o.id), [one.id, [one.id]]);
+  assert.equal((await credit(o.id, null)).status, 200);
+  assert.deepEqual(sellersOf(o.id), [null, [null]]);
+  assert.deepEqual(everything(), [orders0, tickets0], 'back where it started');
+});
+
+test('crediting is refused, and nothing changes, for a hidden or unknown student, another event, or a visitor', async () => {
+  const [[o]] = sql(`SELECT id FROM ticket_orders WHERE event_id = ${f.event.id} AND name = 'No Seller'`);
+  sql(`INSERT INTO students (name, code, active) VALUES (${q(f.tag + ' Hidden Kid')}, '999001', 0)`);
+  const [[hidden]] = sql(`SELECT id FROM students WHERE name = ${q(f.tag + ' Hidden Kid')}`);
+  const s0 = everything();
+  for (const [r, msg] of [
+    [await credit(o.id, hidden.id), /isn’t on the students list/],
+    [await credit(o.id, 99999999), /isn’t on the students list/],
+    [await credit(o.id, 'abc'), /Pick a student/],
+    [await credit(o.id, two.id, f.event.id + 100000), /gone/],
+    [await credit(99999999, two.id), /gone/],
+  ]) { assert.equal(r.status, 400, JSON.stringify(r.body)); assert.match(r.body.error, msg); }
+  const anon = await fetch(BASE + '/api/edit', { method: 'POST', headers: { 'content-type': 'application/json', Origin: BASE }, body: JSON.stringify({ action: 'tix-order-credit', event: f.event.id, order: o.id, student: two.id }) });
+  assert.ok(anon.status >= 400);
+  assert.deepEqual(everything(), s0, 'nothing changed');
+});
+
+test('in the browser: Credit a student on an online order, and the GiveButter note lines up with the Actions buttons', async () => {
+  const [[o]] = sql(`SELECT id FROM ticket_orders WHERE event_id = ${f.event.id} AND name = 'No Seller'`);
+  const ctx = await browser.newContext({ viewport: { width: 1300, height: 900 }, extraHTTPHeaders: { Cookie: f.cookie, 'cf-connecting-ip': `${f.tag}-cr` } });
+  const page = await ctx.newPage();
+  await page.goto(`${BASE}/events/${f.event.slug}`);
+  // Alignment: every Actions button is one line, and "Paid on GiveButter" is centred under them.
+  const centres = await page.$$eval('.tx-blocks td.acts > *', (els) => els.map((e) => { const r = e.getBoundingClientRect(); return { c: Math.round(r.left + r.width / 2), h: Math.round(r.height), btn: e.matches('[data-menu]') }; }));
+  assert.ok(centres.filter((x) => x.btn).every((x) => x.h < 45), 'Actions buttons are one line');
+  assert.ok(centres.length > 2 && centres.every((x) => Math.abs(x.c - centres[0].c) <= 2), `all centred alike: ${JSON.stringify(centres)}`);
+
+  await page.click('[data-tab=orders]');
+  await page.click(`[data-panel=orders] [data-credit="${o.id}"]`);
+  const dlg = page.locator('dialog.tx-dlg');
+  await dlg.waitFor();
+  assert.equal(await dlg.locator('[data-go]').isDisabled(), true, 'nothing picked yet');
+  await dlg.locator('[data-students] input').fill('Student Two');
+  await dlg.locator(`.tx-suggest [data-id="${two.id}"]`).click();
+  await dlg.locator('[data-go]').click();
+  await page.waitForFunction(() => !document.querySelector('dialog.tx-dlg'));
+  assert.deepEqual(sellersOf(o.id), [two.id, [two.id]]);
+  await page.waitForFunction((id) => document.querySelector(`[data-panel=orders] [data-credit="${id}"]`)?.textContent === 'Change', o.id);
+  assert.equal(await page.locator('[data-tab=orders]').getAttribute('aria-selected'), 'true', 'still on the Online orders tab');
+  await ctx.close();
+});

@@ -247,6 +247,26 @@ function init(root: HTMLElement) {
     });
   }));
 
+  /* credit an online order to a student after the sale (Bobbie, Dec 17, 2026) */
+  root.querySelectorAll<HTMLButtonElement>('[data-credit]').forEach((b) => b.addEventListener('click', () => {
+    const now = Number(b.dataset.seller) || null;
+    const cur = students.find((s) => s.id === now);
+    const d = dialog(`
+      <div class="tx-dlg-head"><span class="tx-display">${now ? 'Change credit' : 'Credit a student'}</span><button type="button" class="tx-x" data-close aria-label="Close">×</button></div>
+      <p class="tx-sub">${esc(b.dataset.name)}’s online order${cur ? ` · now credited to ${esc(cur.name)}` : ''}. The order and its tickets count for the student you pick.</p>
+      <div style="margin-top:22px;font-size:13px;font-weight:800" id="tx-cr-l">Student</div>
+      <div class="tx-chips" data-students><input aria-labelledby="tx-cr-l" autocomplete="off"></div>
+      <div class="tx-dlg-acts">${now ? '<button type="button" class="tx-btn ghost" data-clear style="margin-right:auto">Remove credit</button>' : ''}<button type="button" class="tx-btn ghost" data-close>Cancel</button><button type="button" class="tx-btn orange" data-go disabled>Credit</button></div>`);
+    const go = d.querySelector<HTMLButtonElement>('[data-go]')!;
+    let chosen: St[] = [];
+    chosen = picker(d.querySelector<HTMLElement>('[data-students]')!, false, () => (go.disabled = !chosen.length || chosen[0].id === now));
+    const send = async (student: number | null) => {
+      try { await api('tix-order-credit', { event: Number(root.dataset.tix), order: Number(b.dataset.credit), student }); d.close(); toast(student ? 'Credited' : 'Credit removed'); reload(); } catch (e) { toast((e as Error).message, true); }
+    };
+    go.addEventListener('click', () => send(chosen[0].id));
+    d.querySelector('[data-clear]')?.addEventListener('click', () => send(null));
+  }));
+
   /* ⋯ menu */
   let menu: HTMLElement | null = null;
   const closeMenu = () => { menu?.remove(); menu = null; };
