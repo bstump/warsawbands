@@ -31,7 +31,7 @@ const go = Astro.url.searchParams.get('go') === '1' && o.status === 'pending';
 const when = `${fmtDow(e.date)}, ${fmtShort(e.date)}${e.time && !e.time_tbd ? ` · ${fmtTime(e.time, 0)}` : ''}`;
 const pay = e.gb_url && o.status === 'pending' ? payUrl(e.gb_url, o.token, o.amount) : '';
 ---
-<Layout title={`Your tickets · ${e.title}`} description={`Tickets for ${e.title}`}>
+<Layout title={`Your tickets · ${e.title}`} description={`Tickets for ${e.title}`} banner={false}>
   <section class="block b-orange tx-noprint" style="border-bottom:3px solid var(--ink)"><Header active="events" /></section>
   <div class="tx tx-narrow" data-order={o.token} data-status={o.status} data-gb={pay} data-go={go ? '1' : ''}>
     {o.status === 'paid' && <>

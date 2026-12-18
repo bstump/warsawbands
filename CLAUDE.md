@@ -33,11 +33,13 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   when online sales are open, Details, "Online sales end …"). One event at a time, in the `featured` setting (`src/lib/featured.ts`),
   live at once: "Show on the home page" on the event page (published, upcoming events only) or Change featured event / Remove on the
   home page in edit mode (Remove and replacing another ask first). It leaves the home page by itself after the event or if hidden. With none chosen (or it is past/hidden) the next upcoming published event shows ("Next event"; editors see "Choose featured event", no Remove); with no upcoming event the section is not shown at all (Bobbie, Dec 17, 2026).
-  **Phone banner** (Bobbie chose option 1, the black strip, a little taller: 56px; canvas page "Public site", row "Proposal — slim featured strip"):
-  `.top-strip` at the very top of the home page, phones and tablets only (below 1100px): "★ <title> · Fri Jan 29 · Tickets →"
-  (Buy box while online sales are open, else Details → event page). Turned on per event with **Banner on the home page** under
-  Selling online in the Tickets section (`events.tix_banner`, migration `0013_event_banner.sql`, off by default). The featured
-  event wins if its banner is on, else the soonest upcoming published one; gone after the event (`bannerForHome`). `tests/home-banner.test.mjs`.
+  **Event banner** (Bobbie chose option 1, the black strip, 56px; canvas page "Public site", row "Phone banner"): `.top-strip`
+  (`src/components/TopStrip.astro`, in `Layout.astro`) at the very top of **every page**, phones and desktop (Bobbie: "across the
+  entire site, not just the home page"); not on checkout or the order page (`<Layout banner={false}>`). "★ <title> · Fri Jan 29 ·
+  Tickets →" (Buy box while online sales are open, else Details → event page). Turned on per event with **Banner at the top of the
+  site** under Selling online in the Tickets section (`events.tix_banner`, migration `0013_event_banner.sql`, off by default). The
+  featured event wins if its banner is on, else the soonest upcoming published one; gone after the event (`bannerForSite`).
+  Bobbie had the "Payments go to the Band Boosters account…" note under Selling online removed. `tests/home-banner.test.mjs`.
   `tests/featured-event.test.mjs`.
 - All styles are in `src/styles/global.css` (public) and `src/edit/edit.css` (editor UI only).
 

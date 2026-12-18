@@ -3,6 +3,7 @@ import { isSafeHref } from '../lib/safe-url';
 import '../styles/global.css';
 import { getChrome } from '../lib/db';
 import EditBar from '../edit/EditBar.astro';
+import TopStrip from '../components/TopStrip.astro';
 
 interface Props {
   title?: string;
@@ -12,8 +13,10 @@ interface Props {
   imageIsCard?: boolean;
   /** Shown in the edit bar, e.g. "Event · Holiday Concert". */
   editLabel?: string;
+  /** The event banner strip at the top (default on; off on checkout and the order page). */
+  banner?: boolean;
 }
-const { title, description, image, imageIsCard, editLabel } = Astro.props;
+const { title, description, image, imageIsCard, editLabel, banner = true } = Astro.props;
 const user = Astro.locals.user ?? null;
 const { about, general, site } = await getChrome();
 const fullTitle = title ? `${title} | ${site.name}` : `${site.name} | ${site.school}`;
@@ -53,6 +56,7 @@ const tel = site.phone.replace(/[^0-9+]/g, '');
 <body class:list={{ editor: !!user }}>
   <a class="skip" href="#main">Skip to content</a>
   {user && <EditBar user={user} label={editLabel || title || 'Home'} />}
+  {banner && <TopStrip />}
   <div class="frame">
     <main id="main"><slot /></main>
     <footer class="site-foot block">

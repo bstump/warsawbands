@@ -1,8 +1,9 @@
-// The black strip at the very top of the home page (Bobbie, Dec 17, 2026; mockup "Proposal — slim featured strip",
-// option 1, a little taller): turned on per event with "Banner on the home page" under Selling online in the event's
-// Tickets section (events.tix_banner, migration 0013). Phones and tablets only (below 1100px). Tickets → the Buy box
-// while online sales are open, else Details → the event page. The featured event wins if its banner is on, else the
-// soonest; never for a hidden or past event. Checked in the database. Local test server + test D1.
+// The black event banner at the very top of every page (Bobbie, Dec 17, 2026; mockup "Phone banner", option 1, 56px; Bobbie:
+// "across the entire site, not just the home page"): turned on per event with "Banner at the top of the site" under Selling
+// online in the event's Tickets section (events.tix_banner, migration 0013). Phones and desktop. Not on checkout or the
+// order page (so buyers aren't pulled away mid-payment). Tickets → the Buy box while online sales are open, else Details →
+// the event page. The featured event wins if its banner is on, else the soonest; never for a hidden or past event.
+// Checked in the database. Local test server + test D1.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { BASE, sql, q, startServer, stopServer, makeFixture, cleanup, edit, launchBrowser } from './helpers/local.mjs';
@@ -40,7 +41,7 @@ test('it is off by default; the switch saves tix_banner and nothing else; visito
   assert.equal(row(f.event.id).tix_banner, 1, 'refused: unchanged');
 });
 
-test('the strip comes first on the home page, with the title, day and Tickets → the Buy box', async () => {
+test('the strip comes first on the home page too, with the title, day and Tickets → the Buy box', async () => {
   const html = await home();
   const s = strip(html);
   assert.ok(s, 'the strip is there');
@@ -77,8 +78,22 @@ test('the soonest event with the banner on shows, unless the featured one has it
   assert.ok(strip(await home()), 'back');
 });
 
-test('in the browser: 56px tall on a phone, one line, nothing overflows; not shown on desktop', async () => {
-  for (const width of [390, 320]) {
+test('every public page has it at the top; checkout and the order page do not', async () => {
+  for (const path of ['/events', `/events/${g.event.slug}`, '/contact', '/sponsors', '/volunteers', '/this-page-does-not-exist']) {
+    const html = await (await fetch(BASE + path)).text();
+    const s = strip(html);
+    assert.ok(s, `${path}: the strip is there`);
+    assert.match(s, new RegExp(`data-banner="${f.event.id}"`), path);
+    assert.ok(html.indexOf('class="top-strip"') < html.indexOf('class="site-head"'), `${path}: above the header`);
+  }
+  assert.equal(strip(await (await fetch(`${BASE}/events/${f.event.slug}/checkout`)).text()), null, 'checkout: none');
+  const token = 'bannertest' + f.tag.replace(/\W/g, '');
+  sql(`INSERT INTO ticket_orders (event_id, token, name, email, qty, amount, status, items) VALUES (${f.event.id}, ${q(token)}, 'Pat', ${q(f.tag + '@example.com')}, 1, 1500, 'pending', '[]')`);
+  assert.equal(strip(await (await fetch(`${BASE}/tickets/${token}`)).text()), null, 'order page: none');
+});
+
+test('in the browser: 56px tall, one line, nothing overflows, on phones and desktop', async () => {
+  for (const width of [390, 320]) { // also checked on desktop below
     const ctx = await browser.newContext({ viewport: { width, height: 844 } });
     const page = await ctx.newPage();
     await page.goto(`${BASE}/`);
@@ -93,8 +108,11 @@ test('in the browser: 56px tall on a phone, one line, nothing overflows; not sho
   }
   const ctx = await browser.newContext({ viewport: { width: 1300, height: 900 } });
   const page = await ctx.newPage();
-  await page.goto(`${BASE}/`);
-  assert.equal(await page.locator('.top-strip').isVisible(), false, 'desktop: hidden');
+  for (const path of ['/', '/events']) {
+    await page.goto(BASE + path);
+    const box = await page.locator('.top-strip').boundingBox();
+    assert.ok(box && box.y === 0 && box.height === 56 && box.width === 1300, `desktop ${path}: across the top (${JSON.stringify(box)})`);
+  }
   await ctx.close();
 });
 
@@ -102,6 +120,9 @@ test('in the browser: the switch under Selling online turns it off and on, saved
   const ctx = await browser.newContext({ viewport: { width: 1300, height: 900 }, extraHTTPHeaders: { Cookie: f.cookie } });
   const page = await ctx.newPage();
   await page.goto(`${BASE}/events/${f.event.slug}`);
+  // Bobbie (Dec 17, 2026): the "Payments go to the Band Boosters account…" note under Selling online is gone.
+  assert.doesNotMatch(await page.locator('.tx-set-online').innerText(), /Payments go to/);
+  assert.match(await page.locator('.tx-set-online').innerText(), /Banner at the top of the site/);
   const sw = page.locator('.tx-set-online .tx-toggle[data-set="tix_banner"]');
   assert.equal(await sw.getAttribute('aria-checked'), 'true');
   await sw.click();

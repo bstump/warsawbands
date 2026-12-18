@@ -42,7 +42,7 @@ const tickets = lines.reduce((n, l) => n + l.sum, 0);
 const total = tickets + donation;
 const day = `${fmtDow(e.date)}, ${fmtShort(e.date).replace(/, \d{4}$/, '')}`;
 ---
-<Layout title={`Tickets · ${e.title}`} description={`Buy tickets for ${e.title}.`}>
+<Layout title={`Tickets · ${e.title}`} description={`Buy tickets for ${e.title}.`} banner={false}>
   <section class="block b-orange" style="border-bottom:3px solid var(--ink)"><Header active="events" /></section>
   <div class="tx tx-narrow">
     <a class="tx-crumb" href={`/events/${e.slug}${student ? `?seller=${student.code}` : ''}`}>← Back to {e.title}</a>

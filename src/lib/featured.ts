@@ -68,14 +68,14 @@ export async function featuredForHome() {
 }
 
 /**
- * The black strip at the very top of the home page on phones and tablets (Bobbie, Dec 17, 2026; mockup "Proposal — slim
- * featured strip", option 1, a little taller). Turned on per event ("Banner on the home page" under Selling online).
+ * The black strip at the very top of every page (Bobbie, Dec 17, 2026; mockup "Phone banner", option 1, 56px), on phones
+ * and desktop. Turned on per event ("Banner at the top of the site" under Selling online).
  * Shows the featured event if its banner is on, otherwise the soonest upcoming published event with the banner on;
  * gone after the event. Tickets → the Buy box while online sales are open, else Details → the event page.
  */
-export async function bannerForHome() {
+export async function bannerForSite() {
   const id = await featuredId();
-  // If migration 0013 isn't applied yet, the home page goes on without the strip instead of failing.
+  // If migration 0013 isn't applied yet, pages go on without the strip instead of failing.
   const e = await DB().prepare(`SELECT ${COLS} FROM events WHERE published = 1 AND tix_banner = 1 AND date >= ?
     ORDER BY (id = ?) DESC, date, COALESCE(time, ''), id LIMIT 1`).bind(today(), id ?? 0).first<Ev>().catch(() => null);
   if (!e) return null;
