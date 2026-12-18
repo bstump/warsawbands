@@ -99,6 +99,7 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
       <div class="tx-online-sum" data-online-sum data-globe={icon('globe', 15)}><Fragment set:html={onlineSum} /></div>
       <label class="tx-field">Online sales close<input type="datetime-local" data-set="tix_close" value={closeVal}></label>
       <label class="tx-field">GiveButter campaign link<input data-set="gb_url" inputmode="url" value={e.gb_url ?? ''} placeholder="https://givebutter.com/…"><span class="tx-field-err" data-err hidden></span><span class="hint">One campaign can serve every event. Buyers pay the amount filled in for them; GiveButter tells the site.</span></label>
+      <div class="tx-banner-set"><span class="tx-switch"><button type="button" class="tx-toggle" role="switch" aria-checked={e.tix_banner ? 'true' : 'false'} data-set="tix_banner" aria-label="Banner on the home page"></button><span><strong>Banner on the home page</strong> {e.tix_banner ? 'On' : 'Off'}</span></span><span class="hint">A black strip at the very top of the home page on phones and tablets, with Tickets → (or Details when online sales are closed). Goes away after the event.</span></div>
       <p class="tx-set-note">Payments go to the Band Boosters account. Buyers can give a student’s seller code so the sale counts for them.</p>
     </div>
   </div>

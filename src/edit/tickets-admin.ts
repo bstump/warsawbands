@@ -71,7 +71,7 @@ function init(root: HTMLElement) {
   root.querySelectorAll<HTMLButtonElement>('.tx-toggle[data-set]').forEach((b) => b.addEventListener('click', async () => {
     const on = b.getAttribute('aria-checked') !== 'true';
     b.setAttribute('aria-checked', String(on));
-    if (!(await save({ [b.dataset.set!]: on }, b.dataset.set === 'tix_on' || b.dataset.set === 'tix_online'))) b.setAttribute('aria-checked', String(!on));
+    if (!(await save({ [b.dataset.set!]: on }, ['tix_on', 'tix_online', 'tix_banner'].includes(b.dataset.set!)))) b.setAttribute('aria-checked', String(!on));
   }));
   root.querySelectorAll<HTMLInputElement>('input[data-set]').forEach((el) => el.addEventListener('change', async () => {
     const k = el.dataset.set!;

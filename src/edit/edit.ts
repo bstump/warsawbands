@@ -276,11 +276,11 @@ document.addEventListener('click', async (e) => {
     // The featured event on the home page (Bobbie, Dec 17, 2026): one at a time, live at once.
     if (act === 'feature-pick') { featurePick(Number(b.dataset.current) || null); return; }
     if (act === 'feature-remove') {
-      if (!confirm(`Take ${b.dataset.title} off the home page? It stays on the Events page.`)) return;
+      if (!confirm(`Take ${b.dataset.title} off the home page? It stays on the Events page, and the next upcoming event shows there instead.`)) return;
       await api('feature', { event: null }); reload(); return;
     }
     if (act === 'feature') {
-      if (b.dataset.on === '1') { if (!confirm('Take this event off the home page? It stays on the Events page.')) return; await api('feature', { event: null }); }
+      if (b.dataset.on === '1') { if (!confirm('Take this event off the home page? It stays on the Events page, and the next upcoming event shows there instead.')) return; await api('feature', { event: null }); }
       else { if (b.dataset.other && !confirm(`${b.dataset.other} is on the home page now. Show this event there instead?`)) return; await api('feature', { event: Number(b.dataset.event) }); }
       reload(); return;
     }

@@ -17,7 +17,7 @@ export const nowSql = () => new Date().toISOString().replace('T', ' ').slice(0, 
 export interface TicketEvent {
   id: number; slug: string; title: string; date: string; time: string | null; time_tbd: number; location: string; city: string; state: string;
   tix_on: number; tix_price: number; tix_limit: number | null; tix_online: number; tix_close: string | null;
-  tix_name: string | null; tix_note: string | null; gb_url: string | null; gb_code: string | null;
+  tix_name: string | null; tix_note: string | null; gb_url: string | null; gb_code: string | null; tix_banner: number;
 }
 export interface Student { id: number; name: string; code: string; active: number; created_at: string }
 export interface Block { id: number; event_id: number; letter: string; student_id: number | null; first_no: number; last_no: number; printed_at: string | null; created_at: string }
@@ -109,7 +109,7 @@ export async function getTicketEvent(id: number) {
 export async function getTicketEventBySlug(slug: string) {
   return DB().prepare('SELECT * FROM events WHERE slug = ?').bind(slug).first<TicketEvent>();
 }
-export interface TicketSettings { tix_on: boolean; tix_limit: number | null; tix_online: boolean; tix_close: string | null; tix_note: string; gb_url: string }
+export interface TicketSettings { tix_on: boolean; tix_limit: number | null; tix_online: boolean; tix_close: string | null; tix_note: string; gb_url: string; tix_banner: boolean }
 /** "givebutter.com/fishfry27", "http://www.givebutter.com/fishfry27?x=1" → "https://givebutter.com/fishfry27". */
 export function cleanGbUrl(raw: string | null) {
   const t = String(raw ?? '').trim();
@@ -155,6 +155,7 @@ export async function saveTicketSettings(eventId: number, s: Partial<TicketSetti
     tix_close: s.tix_close === undefined ? cur.tix_close : s.tix_close || null,
     tix_note: s.tix_note === undefined ? cur.tix_note : String(s.tix_note).trim().slice(0, 120) || null,
     gb_url: s.gb_url === undefined ? cur.gb_url : String(s.gb_url).trim() || null,
+    tix_banner: s.tix_banner === undefined ? cur.tix_banner : s.tix_banner ? 1 : 0,
   };
   if (s.gb_url !== undefined) v.gb_url = cleanGbUrl(v.gb_url);
   const gb_code = v.gb_url ? (new URL(v.gb_url).pathname.replace(/\/+$/, '').split('/').pop() || null) : null;
@@ -162,8 +163,8 @@ export async function saveTicketSettings(eventId: number, s: Partial<TicketSetti
     const used = await issuedCount(eventId);
     if (v.tix_limit < used) throw new Error(`${used} tickets are already made, so the limit can’t be lower than that.`);
   }
-  await DB().prepare(`UPDATE events SET tix_on=?, tix_limit=?, tix_online=?, tix_close=?, tix_note=?, gb_url=?, gb_code=? WHERE id=?`)
-    .bind(v.tix_on, v.tix_limit, v.tix_online, v.tix_close, v.tix_note, v.gb_url, gb_code, eventId).run();
+  await DB().prepare(`UPDATE events SET tix_on=?, tix_limit=?, tix_online=?, tix_close=?, tix_note=?, gb_url=?, gb_code=?, tix_banner=? WHERE id=?`)
+    .bind(v.tix_on, v.tix_limit, v.tix_online, v.tix_close, v.tix_note, v.gb_url, gb_code, v.tix_banner, eventId).run();
   // Turning tickets on for the first time starts the event with one type to fill in.
   if (v.tix_on && !(await listTypes(eventId, true)).length) {
     await DB().prepare("INSERT INTO ticket_types (event_id, name, price) VALUES (?, 'General admission', 0)").bind(eventId).run();

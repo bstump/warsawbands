@@ -5,7 +5,7 @@ import Header from '../components/Header.astro';
 import { getPage, listPages, listEvents, listSponsors, getSetting, DEFAULT_HOME, DEFAULT_SITE } from '../lib/db';
 import { loadDrafts } from '../lib/drafts';
 import { fmtMon, fmtDay, fmtTime } from '../lib/format';
-import { featuredForHome } from '../lib/featured';
+import { featuredForHome, bannerForHome } from '../lib/featured';
 import { icon } from '../lib/icons';
 
 const editing = !!Astro.locals.user;
@@ -23,8 +23,13 @@ const boosters = about.find((p) => p.slug === 'band-boosters');
 const highlights = [0, 1, 2].map((i) => home.highlights[i] ?? { title: '', body: '' });
 const dow = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'UTC' });
 const sponsors = tiers.flatMap((t) => t.sponsors);
-// The featured event, right under the hero (Bobbie, Dec 17, 2026; mockup "Proposal A · Ticket band").
+// The featured event, right under the hero (Bobbie, Dec 17, 2026; mockup "Proposal A · Ticket band"). With none chosen
+// (or it's past/hidden) the next upcoming event shows; with no upcoming event the section isn't there at all.
 const feat = await featuredForHome();
+// The black strip at the very top on phones and tablets, for an event with "Banner on the home page" on.
+const ban = await bannerForHome();
+const be = ban ? drafts.apply('event', ban.event) : null;
+const beDay = be ? new Date(`${be.date}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' }).replace(',', '') : '';
 const fe = feat ? drafts.apply('event', feat.event) : null;
 const feDate = fe ? new Date(`${fe.date}T12:00:00Z`) : null;
 const feDow = (o: Intl.DateTimeFormatOptions) => feDate!.toLocaleDateString('en-US', { ...o, timeZone: 'UTC' });
@@ -32,6 +37,13 @@ const feMeta = fe ? [feDow({ weekday: 'long', month: 'short', day: 'numeric' }),
 const feCloses = feat?.closes ? (() => { const [d, t] = feat.closes!.split('T'); const day = new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }); const [h, m] = t.split(':').map(Number); return `${day}, ${h % 12 || 12}${m ? `:${String(m).padStart(2, '0')}` : ''} ${h < 12 ? 'AM' : 'PM'}`; })() : '';
 ---
 <Layout description={homePage?.summary || site.tagline} image={homePage?.hero_image} editLabel="Home">
+  {be && (
+    <a class="top-strip" href={ban!.buy ? `/events/${be.slug}#buy` : `/events/${be.slug}`} data-banner={be.id} aria-label={`${be.title}, ${beDay}. ${ban!.buy ? 'Buy tickets' : 'Details'}`}>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z"/></svg>
+      <span class="ts-title">{be.title}</span><span class="ts-sep">·</span><span class="ts-day">{beDay}</span>
+      <span class="ts-go">{ban!.buy ? 'Tickets' : 'Details'}<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg></span>
+    </a>
+  )}
   <section class="block b-orange hero clip">
     <Header active="home" />
     <div class="hero-stage">
@@ -50,11 +62,13 @@ const feCloses = feat?.closes ? (() => { const [d, t] = feat.closes!.split('T');
 
   {fe ? (
     <section class:list={['block b-cream sec feat', { 'e-outline': editing }]} data-featured={fe.id}>
-      {editing && <div class="e-tools feat-ctl"><span class="e-badge">Featured event</span><button type="button" class="e-pill" data-act="feature-pick" data-current={fe.id}>Change featured event</button><button type="button" class="e-pill e-danger" data-act="feature-remove" data-title={fe.title}>Remove</button></div>}
+      {editing && (feat!.auto
+        ? <div class="e-tools feat-ctl" data-feat-auto><span class="e-badge">Next upcoming event (none chosen)</span><button type="button" class="e-pill" data-act="feature-pick">Choose featured event</button></div>
+        : <div class="e-tools feat-ctl"><span class="e-badge">Featured event</span><button type="button" class="e-pill" data-act="feature-pick" data-current={fe.id}>Change featured event</button><button type="button" class="e-pill e-danger" data-act="feature-remove" data-title={fe.title}>Remove</button></div>)}
       <div class="wrap feat-row">
         <div class="feat-top">
           <div class="feat-tile" aria-label={feDow({ weekday: 'long', month: 'long', day: 'numeric' })}><small>{feDow({ month: 'short' })}</small><b>{feDow({ day: 'numeric' })}</b><span>{feDow({ weekday: 'short' })}</span></div>
-          <div class="feat-head"><p class="eyebrow feat-eyebrow">Featured event</p><h2 class="display">{fe.title}</h2></div>
+          <div class="feat-head"><p class="eyebrow feat-eyebrow">{feat!.auto ? 'Next event' : 'Featured event'}</p><h2 class="display">{fe.title}</h2></div>
         </div>
         <div class="feat-main">
           <p class="feat-meta">{feMeta}</p>
@@ -68,9 +82,7 @@ const feCloses = feat?.closes ? (() => { const [d, t] = feat.closes!.split('T');
         </div>
       </div>
     </section>
-  ) : editing && (
-    <section class="block b-cream e-only feat-empty"><div class="wrap"><button type="button" class="e-pill" data-act="feature-pick">+ Feature an event on the home page</button></div></section>
-  )}
+  ) : null}
 
   <section class="block b-ink sec">
     <div class="wrap words">

@@ -2,6 +2,8 @@
 // one event at a time, right under the hero, picked with "Show on the home page" on its event page or Change featured
 // event on the home page; only published events that aren't past; it leaves the home page by itself after the event.
 // With tickets on sale it shows the prices and Buy tickets; without, Details only. Taking it off asks first.
+// With none chosen, or the chosen one past or hidden, the next upcoming published event shows ("Next event"); with no
+// upcoming event at all, the section isn't on the page (Bobbie, Dec 17, 2026).
 // Checked in the database (the `featured` setting). Local test server + test D1; the setting is put back afterwards.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -25,6 +27,10 @@ after(async () => {
 const featured = () => { const v = sql("SELECT value FROM settings WHERE key = 'featured'")[0][0]?.value; return v ? JSON.parse(v).event : null; };
 const home = async (cookie) => (await fetch(`${BASE}/`, { headers: cookie ? { Cookie: cookie } : {} })).text();
 const block = (html) => { const i = html.indexOf('data-featured='); return i < 0 ? null : html.slice(i, html.indexOf('</section>', i)); };
+const shownId = (html) => Number(html.match(/data-featured="(\d+)"/)?.[1]) || null;
+// The next upcoming published event, straight from the database (Indiana date, like the site's today()).
+const indianaToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Indiana/Indianapolis' });
+const nextId = () => sql(`SELECT id FROM events WHERE published = 1 AND date >= ${q(indianaToday())} ORDER BY date, COALESCE(time, ''), id LIMIT 1`)[0][0]?.id ?? null;
 const text = (h) => h.replace(/<[^>]+>/g, ' ').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ');
 
 test('featuring an event saves it and the home page shows it right under the hero, with prices and Buy tickets', async () => {
@@ -75,14 +81,58 @@ test('only a published, upcoming event can be featured; refusals change nothing'
   sql(`UPDATE events SET published = 1, date = date('now', '+40 days') WHERE id = ${g.event.id}`);
 });
 
-test('it leaves the home page by itself after the event, or when the event is hidden', async () => {
+test('after the event, or when it is hidden, the next upcoming event shows instead', async () => {
   sql(`UPDATE events SET date = date('now', '-2 days') WHERE id = ${f.event.id}`);
-  assert.equal(block(await home()), null, 'past: not shown');
+  let html = await home();
+  assert.notEqual(shownId(html), f.event.id, 'past: the chosen event is gone');
+  assert.equal(shownId(html), nextId(), 'the next upcoming published event shows instead');
+  assert.match(text(block(html)), /Next event/);
   sql(`UPDATE events SET date = date('now', '+30 days'), published = 0 WHERE id = ${f.event.id}`);
-  assert.equal(block(await home()), null, 'hidden: not shown');
+  html = await home();
+  assert.notEqual(shownId(html), f.event.id, 'hidden: not shown');
+  assert.equal(shownId(html), nextId());
   sql(`UPDATE events SET published = 1 WHERE id = ${f.event.id}`);
-  assert.ok(block(await home()), 'back once it’s published and upcoming');
+  html = await home();
+  assert.equal(shownId(html), f.event.id, 'back once it’s published and upcoming');
+  assert.match(text(block(html)), /Featured event Fish Fry Test/);
   assert.equal(featured(), f.event.id, 'the setting itself is untouched');
+});
+
+test('with none chosen the next upcoming event shows; editors can choose one, and there is no Remove', async () => {
+  sql("DELETE FROM settings WHERE key = 'featured'");
+  try {
+    const html = await home();
+    assert.ok(nextId(), 'the fixtures are upcoming');
+    assert.equal(shownId(html), nextId(), 'the next upcoming published event');
+    assert.match(text(block(html)), /Next event/);
+    assert.doesNotMatch(block(html), /data-act="feature/, 'no editor controls for visitors');
+    const e = block(await home(f.cookie));
+    assert.match(e, /data-feat-auto/);
+    assert.match(e, /data-act="feature-pick"[^>]*>Choose featured event</);
+    assert.doesNotMatch(e, /feature-remove/, 'nothing to remove');
+    // A hidden event is never the next one, even if it is sooner.
+    sql(`UPDATE events SET published = 0, date = date('now') WHERE id = ${g.event.id}`);
+    assert.notEqual(shownId(await home()), g.event.id);
+    sql(`UPDATE events SET published = 1, date = date('now', '+40 days') WHERE id = ${g.event.id}`);
+  } finally { sql(`INSERT INTO settings (key, value) VALUES ('featured', ${q(JSON.stringify({ event: f.event.id }))}) ON CONFLICT(key) DO UPDATE SET value = excluded.value`); }
+});
+
+test('with no upcoming event at all the section is not on the page, for visitors or editors', async () => {
+  // Hide every other upcoming published event for a moment (put back afterwards); the chosen one is past.
+  const ids = sql(`SELECT id FROM events WHERE published = 1 AND date >= date('now', '-1 day')`)[0].map((r) => r.id);
+  sql(`UPDATE events SET date = date('now', '-2 days') WHERE id = ${f.event.id}`);
+  try {
+    if (ids.length) sql(`UPDATE events SET published = 0 WHERE id IN (${ids.join(',')})`);
+    assert.equal(nextId(), null);
+    assert.equal(block(await home()), null, 'visitors: no section');
+    const ed = await home(f.cookie);
+    assert.equal(block(ed), null, 'editors: no section');
+    assert.doesNotMatch(ed, /feature-pick|feat-empty/, 'no empty placeholder either');
+  } finally {
+    if (ids.length) sql(`UPDATE events SET published = 1 WHERE id IN (${ids.join(',')})`);
+    sql(`UPDATE events SET date = date('now', '+30 days') WHERE id = ${f.event.id}`);
+  }
+  assert.equal(shownId(await home()), f.event.id, 'back');
 });
 
 test('in the browser: the event page switch, Change featured event, and Remove (which asks first)', async () => {
@@ -108,12 +158,13 @@ test('in the browser: the event page switch, Change featured event, and Remove (
   await page.waitForFunction((id) => document.querySelector('[data-featured]')?.getAttribute('data-featured') === String(id), f.event.id);
   assert.equal(featured(), f.event.id);
   asked = answer(false); await page.click('[data-act="feature-remove"]');
-  assert.match(await asked, /^Take Fish Fry Test off the home page\? It stays on the Events page\./);
+  assert.match(await asked, /^Take Fish Fry Test off the home page\? It stays on the Events page, and the next upcoming event shows there instead\./);
   assert.equal(featured(), f.event.id, 'Cancel: still featured');
   asked = answer(true); await page.click('[data-act="feature-remove"]'); await asked;
-  await page.waitForFunction(() => !document.querySelector('[data-featured]'));
+  await page.waitForSelector('[data-feat-auto]');
   assert.equal(featured(), null);
-  assert.ok(await page.locator('[data-act="feature-pick"]').isVisible(), 'editors can feature one again from the home page');
+  assert.equal(Number(await page.locator('[data-featured]').getAttribute('data-featured')), nextId(), 'the next upcoming event shows instead');
+  assert.ok(await page.locator('[data-act="feature-pick"]').isVisible(), 'editors can choose one again from the home page');
   await ctx.close();
 });
 

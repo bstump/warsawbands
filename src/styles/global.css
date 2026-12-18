@@ -352,7 +352,6 @@ body.menu-open { overflow: hidden; }
 .feat-note { margin: 0; font-size: 14px; font-weight: 600; color: #4a3d30; text-align: center; }
 .feat > .feat-ctl { position: absolute; top: 28px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; z-index: 5; }
 body:not(.preview) .feat.e-outline { position: relative; padding-top: clamp(96px, 8vw, 112px); }
-.feat-empty { padding: 18px 0; text-align: center; }
 @media (max-width: 760px) {
   .feat-row { display: flex; flex-direction: column; align-items: stretch; gap: 20px; }
   .feat-top { display: flex; align-items: center; gap: 16px; }
@@ -364,3 +363,18 @@ body:not(.preview) .feat.e-outline { position: relative; padding-top: clamp(96px
   .feat > .feat-ctl { position: static; transform: none; flex-wrap: wrap; justify-content: center; margin: 0 auto 16px; }
   body:not(.preview) .feat.e-outline { padding-top: clamp(48px, 8vw, 72px); }
 }
+
+/* Phone strip at the very top of the home page (mockup "Proposal — slim featured strip", option 1, a little taller;
+   Bobbie, Dec 17, 2026). Phones and tablets only: on desktop the featured block is already in view. */
+.top-strip { display: none; }
+@media (max-width: 1099px) {
+  .top-strip { display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 var(--pad, 22px); background: var(--ink, #111); color: var(--cream, #fbefc4);
+    text-decoration: none; font: 800 14px/1 'Archivo', sans-serif; text-transform: uppercase; letter-spacing: .06em; white-space: nowrap; overflow: hidden; }
+  .top-strip > svg { flex: none; }
+  .top-strip .ts-title { font-family: 'Anton', sans-serif; font-weight: 400; font-size: 23px; letter-spacing: .03em; color: var(--orange, #e2571a); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .top-strip .ts-sep { opacity: .7; }
+  .top-strip .ts-day { flex: none; }
+  .top-strip .ts-go { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--orange, #e2571a); }
+  .top-strip:focus-visible { outline: 3px solid var(--orange, #e2571a); outline-offset: -3px; }
+}
+@media (max-width: 380px) { .top-strip .ts-sep, .top-strip .ts-day { display: none; } }
