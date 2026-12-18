@@ -153,7 +153,7 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   change/remove an order's credit, and saving Sales that unsells a ticket all ask first (`tests/student-online-actions.test.mjs` checks). Its "Paid on GiveButter" note is centered in the same column as the Actions buttons.
   An online order can be credited to a student after the sale, or changed or un-credited ("Credit a student" / "Change" under Credit to;
   `tix-order-credit` → `creditOrder`, order + its tickets in one batch, only active students; Bobbie, Dec 17, 2026). On phones (≤720px) each student is a card (`.tx-ph-head` header), nothing scrolls sideways.
-  The door list's Sold by is first initial + last name ("J. Stump", `stickerName`), with an Online tag for a student's online order (`tests/student-online-actions.test.mjs`).
+  The door list's Sold by is first initial + last name ("J. Stump", `stickerName`); online orders have an ONLINE badge by the ticket # (`tests/student-online-actions.test.mjs`).
   Bobbie had the student sign-in page (`/sell`) removed (Dec 12, 2026): students don't sign in; their code is only for crediting sales.
 - **Online:** Buy box → our checkout (`/events/<slug>/checkout`) saves a pending order → pay on **GiveButter** as a one-time
   donation (Bobbie's choice): the campaign’s donation link (one campaign can serve every event) gets `?amount=` and the order token as `utm_content` (`payUrl`).
@@ -215,7 +215,10 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   overpayments, seller codes) while editors make paper blocks and record paper sales; checks every order, ticket number 1…N, codes, blocks untouched.
   Scale up with `LOAD_RATE=20 LOAD_ORDERS=500 npm test -- tests/load-orders.test.mjs` (passed Dec 17, 2026).
 - **Door:** `/events/<slug>/scan` (editors) reads QR codes with the camera (jsQR). The ticket list is saved on the phone, so it keeps
-  working offline; check-ins queue and sync later. The bar shows when the list was last updated. Printable door list too (Bobbie had the spreadsheet download removed): buyers by last name, then **Online tickets by number** (one line per online order in ticket-number order, so a ticket is easy to find by its number; Bobbie, Dec 17, 2026), then tickets with no buyer on file.
+  working offline; check-ins queue and sync later. The bar shows when the list was last updated. Printable door list too (Bobbie had the spreadsheet download removed): **one table of every ticket, by ticket number** (Bobbie, Dec 17, 2026;
+  mockup "Door list · Sold by “J. Stump”"): Ticket # first with a right-aligned ONLINE badge on online orders, then In, Buyer, Phone / email,
+  Qty, Kind, Sold by ("J. Stump"; empty for an online order with no student). One row per run of consecutive numbers of the same record
+  (online order, paper buyer, or a block's tickets with no buyer yet: Buyer empty). No block letters, no separate sections.
 - **Proposal Worker removed** (Dec 17, 2026): the `warsawbands-tickets` Worker, its D1 copy and the wrangler env `tickets` / `npm run deploy:tickets` are gone. It shared the real R2 bucket `warsawbands-media`, which stays.
 
 ## Working with Bobbie

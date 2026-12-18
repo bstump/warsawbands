@@ -4,7 +4,7 @@
 // - the online orders credited to a student show in an Online line under their blocks ("2 orders · 3 tickets · $30",
 //   buyers underneath); a student who only sold online gets a group too; voided (refunded) tickets don't count;
 // - on phones each student is a card and nothing scrolls sideways;
-// - the door list's Sold by is first initial + last name ("Z. One"), with an Online tag for online orders a student sold.
+// - the door list is one table of every ticket by number, ONLINE badge on online orders, Sold by "Z. One".
 // Checked against the database. Local test server + test D1; makes and removes its own data.
 import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -142,21 +142,37 @@ test('on a phone each student is a card and nothing scrolls sideways', async () 
   await ctx.close();
 });
 
-test('the door list: Sold by is first initial + last name, with an Online tag for a student’s online order', async () => {
+test('the door list: one table of every ticket by number; ONLINE badge on online orders; Sold by is "Z. One"', async () => {
+  // Bobbie, Dec 17, 2026 (mockup "Door list · Sold by “J. Stump”"): Ticket # first (ONLINE badge right-aligned in it),
+  // then In, Buyer, Phone / email, Qty, Kind, Sold by. One row per run of consecutive numbers of the same record; block
+  // tickets with no buyer on file have an empty Buyer. Checked against the tickets in the database.
   const html = await (await fetch(`${BASE}/events/${f.event.slug}/tickets/door-list`, { headers: { Cookie: f.cookie } })).text();
-  const soldBy = Object.fromEntries([...html.matchAll(/<tr[^>]*>(?:(?!<\/tr>)[\s\S])*?<td style="font-weight:700"[^>]*>([^<]+)<\/td>(?:(?!<\/tr>)[\s\S])*?<td data-sold-by[^>]*>([\s\S]*?)<\/td>\s*<\/tr>/g)].map((m) => [m[1], text(m[2]).trim()]));
-  assert.deepEqual(soldBy, {
-    'Buyer, Paper': 'Z. One', 'Payer, Pat': 'Z. One Online', 'Ortiz, Lee': 'Z. One Online', 'Kim, Dana': 'Z. Two Online', 'Seller, No': 'Online',
+  assert.equal((html.match(/<table/g) ?? []).length, 1, 'one table');
+  assert.doesNotMatch(html, /data-online-by-no|no buyer on file|<h2/i, 'no separate sections or note box');
+  const tbl = html.slice(html.indexOf('data-door-list'));
+  const head = [...tbl.slice(0, tbl.indexOf('</thead>')).matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]);
+  assert.deepEqual(head, ['Ticket #', 'In', 'Buyer', 'Phone / email', 'Qty', 'Kind', 'Sold by']);
+  const rows = [...tbl.slice(tbl.indexOf('<tbody'), tbl.indexOf('</tbody>')).matchAll(/<tr([^>]*)>([\s\S]*?)<\/tr>/g)].map((m) => {
+    const c = [...m[2].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((x) => x[1]);
+    return { online: /data-online/.test(m[1]), tag: /class="tag"/.test(c[0]), nos: text(c[0].replace(/<span class="tag"[\s\S]*?<\/span>/, '')).trim(), buyer: text(c[2]).trim(), qty: Number(text(c[4])), sold: text(c[6]).trim() };
   });
-  assert.doesNotMatch(html, /Z\. O\.|One O\./, 'never the old first name + last initial');
-  assert.match(html, /Block [A-Z]+ · Z\. One/, 'tickets with no buyer on file use the same name style');
-  // Online tickets by number (Bobbie, Dec 17, 2026): one line per online order, in ticket-number order, as in the database.
-  const sec = html.slice(html.indexOf('data-online-by-no'), html.indexOf('</section>', html.indexOf('data-online-by-no')));
-  const lines = [...sec.matchAll(/<tr[^>]*>(?:(?!<\/tr>)[\s\S])*?<\/tr>/g)].slice(1).map((m) => [...m[0].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((c) => text(c[1]).trim()));
-  const [orders] = sql(`SELECT o.name, MIN(t.no) AS first, COUNT(*) AS n FROM tickets t JOIN ticket_orders o ON o.id = t.order_id
-    WHERE t.event_id = ${f.event.id} AND t.void = 0 GROUP BY o.id ORDER BY first`);
-  assert.deepEqual(lines.map((l) => [l[1].split(/[–,]/)[0], l[2], Number(l[3])]), orders.map((o) => [String(o.first).padStart(4, '0'), o.name.split(' ').reverse().join(', '), o.n]));
-  assert.ok(lines.length >= 4, 'every online order is there');
+  const expand = (r) => r.split(', ').flatMap((p) => { const [x, y] = p.split('–').map(Number); return y ? Array.from({ length: y - x + 1 }, (_, i) => x + i) : [x]; });
+  const [tix] = sql(`SELECT t.no, t.order_id, t.buyer_name, t.sold_at FROM tickets t WHERE t.event_id = ${f.event.id} AND t.void = 0 ORDER BY t.no`);
+  const listed = rows.flatMap((r) => expand(r.nos));
+  assert.deepEqual(listed, tix.map((t) => t.no), 'every good ticket once, in ticket-number order');
+  rows.forEach((r) => assert.equal(r.qty, expand(r.nos).length, `Qty matches the numbers (${r.nos})`));
+  const byNo = new Map(tix.map((t) => [t.no, t]));
+  for (const r of rows) {
+    const ts = expand(r.nos).map((n) => byNo.get(n));
+    const online = ts.every((t) => t.order_id);
+    assert.equal(r.online && r.tag, online, `ONLINE badge exactly on online tickets (${r.nos})`);
+    assert.ok(ts.every((t) => !!t.order_id === online), 'a row never mixes online and paper');
+    if (!online && !ts[0].buyer_name) assert.equal(r.buyer, '', 'no buyer on file: Buyer is empty');
+  }
+  const soldBy = Object.fromEntries(rows.filter((r) => r.buyer).map((r) => [r.buyer, r.sold]));
+  assert.deepEqual(soldBy, { 'Buyer, Paper': 'Z. One', 'Payer, Pat': 'Z. One', 'Ortiz, Lee': 'Z. One', 'Kim, Dana': 'Z. Two', 'Seller, No': '' });
+  assert.ok(rows.some((r) => !r.buyer && r.sold === 'Z. One'), 'unsold block tickets show their student');
+  assert.doesNotMatch(html, /Z\. O\.|One O\.|Block [A-Z]+ ·/, 'no first name + last initial, no block letters');
 });
 
 // Crediting an online order to a student after the sale (Bobbie, Dec 17, 2026): set, change or remove who it counts
