@@ -27,7 +27,7 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   Band Boosters `band-boosters-trailer.webp` (J), Concert Band `concert-band-winds.webp` (K3), Jazz Band `jazz-band-stage.webp` (Z1),
   Marching Band `marching-band-block.webp` (M2), Winter Percussion `winter-percussion-show.webp` (P2), all in `public/images/`.
   Options are on canvas pages "Pep Band image", "Band Boosters image" and "Ensemble images". Winter Guard still uses a photo.
-  Events: Fish Fry (Jan 29, 2027) `fish-fry-platter.webp` (option C, top-down platter; set in `events.image`; options on canvas page "Fish Fry image").
+  Event images are uploads (R2 `MEDIA`, `/media/uploads/…`), not repo files: Fish Fry (Jan 29, 2027) uses option C, the top-down platter (canvas page "Fish Fry image").
 - **Featured event on the home page** (Bobbie chose option A "Ticket band", Dec 17, 2026; canvas page "Public site", row "featured event"):
   a cream block right under the hero (date tile, title, date · time · place, first sentence, prices, Buy tickets → `/events/<slug>#buy`
   when online sales are open, Details, "Online sales end …"). One event at a time, in the `featured` setting (`src/lib/featured.ts`),
