@@ -62,6 +62,21 @@ const pay = e.gb_url && o.status === 'pending' ? payUrl(e.gb_url, o.token, o.amo
         <span style="font-size:14px;color:#5a4b3c">{o.name} · {o.email}</span>
       </div>
       <p style="font-size:15px;line-height:1.5;margin-top:16px">On GiveButter, give <strong>{money(o.amount)}</strong> once (it’s filled in for you) for your {o.qty} {o.qty === 1 ? 'ticket' : 'tickets'}{gift > 0 && ` and your ${money(gift)} donation`}. As soon as GiveButter confirms, your tickets show up here and are emailed to <strong>{o.email}</strong>.</p>
+      {/* Why GiveButter (Bobbie, Dec 17, 2026; mockup "Proposal — Off to GiveButter: countdown with pause"). */}
+      <div class="tx-gb-why" data-gb-why>
+        <p><strong>Why GiveButter?</strong>The Warsaw Band Boosters use GiveButter for all of our online payments — tickets and donations alike. It’s a secure payment service made for nonprofits, so your card details never touch our website, and your payment goes straight to the Band Boosters.</p>
+        <p>Your GiveButter receipt will show this as a gift to the Warsaw Band Boosters — that’s how GiveButter handles our ticket sales. Your tickets come from warsawbands.org: here on this page and by email.</p>
+      </div>
+      {go && pay && (
+        <div class="tx-gb-count" data-countdown hidden>
+          <div class="tx-gb-count-main">
+            <p aria-live="polite" data-count-text>Taking you to GiveButter in 8…</p>
+            <div class="tx-gb-bar" aria-hidden="true"><div data-count-bar></div></div>
+          </div>
+          <button type="button" class="tx-gb-pause" data-count-pause aria-label="Pause the countdown"><svg width="18" height="18" viewBox="0 0 24 24" fill="#fbefc4" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></button>
+          <button type="button" class="tx-gb-resume" data-count-resume aria-label="Resume the countdown" hidden><svg width="14" height="14" viewBox="0 0 24 24" fill="#111" aria-hidden="true"><path d="M7 4.5v15a1 1 0 001.5.86l12-7.5a1 1 0 000-1.72l-12-7.5A1 1 0 007 4.5z"/></svg>Resume</button>
+        </div>
+      )}
       <div style="margin-top:14px"><a class="tx-btn ink lg full" href={pay || '#'} data-gb-link><Fragment set:html={icon('lock', 18, '#fbefc4')} />Pay {money(o.amount)} on GiveButter</a></div>
       <p class="tx-fine" data-wait>Already paid? This page checks every few seconds.</p>
     </>}
@@ -91,7 +106,28 @@ const pay = e.gb_url && o.status === 'pending' ? payUrl(e.gb_url, o.token, o.amo
       b.textContent = r.ok ? 'Sent! Check your email.' : (d.error || 'Couldn’t send. Try again.'); setTimeout(() => (b.disabled = false), 4000);
     });
     if (root.dataset.status === 'pending') {
-      if (root.dataset.go && root.dataset.gb) setTimeout(() => { history.replaceState(null, '', location.pathname); location.href = root.dataset.gb!; }, 900);
+      // Off to GiveButter: an 8-second countdown the buyer can pause to read (Bobbie, Dec 17, 2026). Pay works any time.
+      const box = root.querySelector<HTMLElement>('[data-countdown]');
+      if (root.dataset.go && root.dataset.gb && box) {
+        const TOTAL = 8000;
+        const text = box.querySelector<HTMLElement>('[data-count-text]')!, bar = box.querySelector<HTMLElement>('[data-count-bar]')!;
+        const pauseB = box.querySelector<HTMLButtonElement>('[data-count-pause]')!, resumeB = box.querySelector<HTMLButtonElement>('[data-count-resume]')!;
+        let left = TOTAL, last = 0, timer = 0, shown = -1;
+        const go = () => { clearInterval(timer); history.replaceState(null, '', location.pathname); location.href = root.dataset.gb!; };
+        const draw = () => {
+          bar.style.width = `${(left / TOTAL) * 100}%`;
+          const sec = Math.max(1, Math.ceil(left / 1000));
+          if (sec !== shown) { shown = sec; text.textContent = `Taking you to GiveButter in ${sec}…`; }
+        };
+        const tick = () => { const now = Date.now(); left -= now - last; last = now; if (left <= 0) go(); else draw(); };
+        const start = () => { last = Date.now(); box.classList.remove('paused'); pauseB.hidden = false; resumeB.hidden = true; shown = -1; draw(); timer = window.setInterval(tick, 100); };
+        pauseB.addEventListener('click', () => {
+          clearInterval(timer); box.classList.add('paused'); pauseB.hidden = true; resumeB.hidden = false;
+          text.textContent = 'Paused — take your time. Tap Pay when you’re ready.'; resumeB.focus();
+        });
+        resumeB.addEventListener('click', () => { start(); pauseB.focus(); });
+        box.hidden = false; start();
+      }
       const poll = async () => {
         const r = await fetch('/api/tickets', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'status', token }) }).catch(() => null);
         const d = r && r.ok ? await r.json() : null;

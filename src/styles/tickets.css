@@ -387,3 +387,23 @@
 /* A student's Sales: one section per block, then Online */
 .tx-sales-sec + .tx-sales-sec { margin-top: 18px; }
 .tx-sales-h { margin: 0 0 8px; font: 800 14px var(--body); text-transform: uppercase; letter-spacing: .06em; }
+/* Banner on the home page (phone strip) switch under Selling online (Bobbie, Dec 17, 2026). */
+.tx-banner-set { margin-top: 14px; }
+.tx-banner-set .tx-switch { font-size: 14px; font-weight: 600; }
+.tx-banner-set .hint { display: block; margin-top: 5px; font-size: 12px; font-weight: 500; color: #5a4b3c; }
+/* Off to GiveButter (Bobbie, Dec 17, 2026; mockup "Proposal — Off to GiveButter: countdown with pause"). */
+.tx-gb-why { background: #fff8e3; border: 2px solid #e3d3a3; border-radius: 18px; padding: 16px; margin-top: 16px; display: flex; flex-direction: column; gap: 12px; font-size: 14px; line-height: 1.5; color: #2b2118; }
+.tx-gb-why p { margin: 0; }
+.tx-gb-why p + p { padding-top: 12px; border-top: 1px solid #e3d3a3; }
+.tx-gb-why strong { display: block; font-size: 15px; color: #111; margin-bottom: 2px; }
+.tx-gb-count { background: #fff; border: 2px solid #111; border-radius: 18px; padding: 12px 12px 12px 16px; margin-top: 16px; display: flex; align-items: center; gap: 14px; }
+.tx-gb-count[hidden] { display: none; }
+.tx-gb-count-main { flex: 1; min-width: 0; }
+.tx-gb-count-main p { margin: 0; font-weight: 800; font-size: 15px; line-height: 1.35; }
+.tx-gb-bar { height: 8px; border-radius: 999px; background: #eadfc0; margin-top: 9px; overflow: hidden; }
+.tx-gb-bar > div { width: 100%; height: 100%; background: #111; border-radius: 999px; transition: width .1s linear; }
+.tx-gb-count.paused .tx-gb-bar > div { background: #a89c80; }
+.tx-gb-pause { flex: 0 0 48px; width: 48px; height: 48px; border-radius: 50%; border: 2px solid #111; background: #111; display: inline-flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; }
+.tx-gb-resume { flex: 0 0 auto; height: 44px; border-radius: 999px; border: 2px solid #111; background: #fff; color: #111; display: inline-flex; align-items: center; gap: 6px; padding: 0 16px; font: 800 14px 'Archivo', system-ui, sans-serif; cursor: pointer; }
+.tx-gb-pause[hidden], .tx-gb-resume[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .tx-gb-bar > div { transition: none; } }

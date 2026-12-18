@@ -155,6 +155,10 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   GiveButter's webhook (`/api/givebutter`, secret `GIVEBUTTER_WEBHOOK_SECRET`) finds the event by the campaign's short code (`campaign_code`, e.g. `UH6JD1`; it matches an event whose `gb_code`, the last part of the campaign link, is the code or ends in `-<code>`, any case), then the order by that token (email as a fallback;
   a smaller gift gets as many tickets as it covers), issues tickets and emails the link to `/tickets/<token>`. Each delivery logs what it did (`wrangler tail` shows e.g. "givebutter webhook: not a ticket campaign"). GiveButter's thank-you / redirect URL is `<site>/tickets/latest` (goes to the buyer's order via the `wb_order` cookie). Refunds are done in GiveButter; its refund webhook voids the tickets (a partial refund voids only what it no longer
   covers, unused tickets first; each refund counts once, migration `0007_ticket_refunds.sql`).
+  **Off to GiveButter** (Bobbie, Dec 17, 2026; canvas page "Tickets", row "Proposal — Off to GiveButter"): after checkout
+  (`/tickets/<token>?go=1`) the page says why GiveButter (all our online payments; the receipt shows a gift to the Band Boosters;
+  Bobbie left out a note about GiveButter's optional tip) and counts down 8 s before going to GiveButter, with Pause / Resume;
+  Pay works at once. Coming back later shows the notes without the countdown. `tests/gb-handoff.test.mjs`.
   A student's share link `/events/<slug>?seller=<code>` credits the sale to them.
   **Additional donation** (Bobbie, Dec 17, 2026): a "$" box in the buy box under the seller code (separator line); the total and the
   Check out button include it ("Check out · $34.00", note "Tickets $24 + donation $10"); checkout lists "Additional donation"; the order's
