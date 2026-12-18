@@ -261,6 +261,9 @@ function init(root: HTMLElement) {
     let chosen: St[] = [];
     chosen = picker(d.querySelector<HTMLElement>('[data-students]')!, false, () => (go.disabled = !chosen.length || chosen[0].id === now));
     const send = async (student: number | null) => {
+      // Moving or removing a credit takes the sale away from a student: confirm first (Bobbie, Dec 17, 2026).
+      if (cur && student === null && !confirm(`Remove the credit? ${b.dataset.name}’s order won’t count for ${cur.name} any more.`)) return;
+      if (cur && student !== null && !confirm(`Move ${b.dataset.name}’s order from ${cur.name} to ${chosen[0].name}?`)) return;
       try { await api('tix-order-credit', { event: Number(root.dataset.tix), order: Number(b.dataset.credit), student }); d.close(); toast(student ? 'Credited' : 'Credit removed'); reload(); } catch (e) { toast((e as Error).message, true); }
     };
     go.addEventListener('click', () => send(chosen[0].id));
@@ -431,13 +434,18 @@ function init(root: HTMLElement) {
     let chosen: St[] = [];
     chosen = picker(d.querySelector<HTMLElement>('[data-students]')!, false, () => (go.disabled = !chosen.length));
     go.addEventListener('click', async () => {
+      // Confirm first: nothing destructive without asking (Bobbie, Dec 17, 2026).
+      if (!confirm(`Move block ${letter} to ${chosen[0].name}? Its tickets and any sales recorded so far go with it.`)) return;
       try { await api('tix-block-reassign', { block: blockId, student: chosen[0].id }); d.close(); reload(); } catch (e) { toast((e as Error).message, true); }
     });
   }
 
+  /* A student's Sales (Bobbie, Dec 17, 2026; mockup "J Stump’s sales"): opened from any of their blocks' Actions ›
+     Sales, it lists every block they have for this event (editable) and their online orders (read only). */
+  type SaleTicket = { id: number; no: number; buyer_name: string; buyer_contact: string; paid_by: string | null; sold_at: string | null; void: number; checked_in_at: string | null; type_id: number | null; type_name: string | null; price: number | null };
   async function openSales(blockId: number) {
-    let data: { block: { letter: string; student: string | null; first_no: number; last_no: number }; tickets: { id: number; no: number; buyer_name: string; buyer_contact: string; paid_by: string | null; sold_at: string | null; void: number; checked_in_at: string | null; type_id: number | null; type_name: string | null; price: number | null }[] };
-    try { data = await api('tix-block', { block: blockId }); } catch (e) { toast((e as Error).message, true); return; }
+    let data: { student: { id: number; name: string; code: string | null } | null; blocks: { id: number; letter: string; first_no: number; last_no: number; tickets: SaleTicket[] }[]; online: { order: number; name: string; contact: string; nos: string; mix: string; qty: number; amount: number }[] };
+    try { data = await api('tix-student-sales', { block: blockId }); } catch (e) { toast((e as Error).message, true); return; }
     const several = types.length > 1;
     // " · 15 Adult · 10 Child": what the block was printed with.
     const blockMix = (ts: { type_name: string | null; void: number }[]) => {
@@ -447,7 +455,7 @@ function init(root: HTMLElement) {
     // Types removed since a ticket was sold still show for that ticket.
     const typeOpts = (t: { type_id: number | null; type_name: string | null }) => [...types, ...(t.type_id && !types.some((y) => y.id === t.type_id) ? [{ id: t.type_id, name: t.type_name ?? 'Removed type', price: 0, online: 0 }] : [])]
       .map((y) => `<option value="${y.id}" ${y.id === t.type_id ? 'selected' : ''}>${esc(y.name)}</option>`).join('');
-    const rows = data.tickets.map((t) => `<tr data-id="${t.id}" ${t.void ? 'style="opacity:.5"' : ''}>
+    const rowOf = (t: SaleTicket) => `<tr data-id="${t.id}" ${t.void ? 'style="opacity:.5"' : ''}>
       <td class="num">${no4(t.no)}</td>
       <td style="text-align:center"><input type="checkbox" data-sold aria-label="Ticket ${no4(t.no)} sold" ${t.sold_at ? 'checked' : ''} ${t.void || (t.checked_in_at && t.sold_at) ? 'disabled' : ''} style="width:20px;height:20px;accent-color:#111"></td>
       <td><input data-name value="${esc(t.buyer_name)}" placeholder="Buyer’s name" aria-label="Ticket ${no4(t.no)} buyer" ${t.void ? 'disabled' : ''}></td>
@@ -455,24 +463,51 @@ function init(root: HTMLElement) {
       ${several ? (t.type_id ? `<td style="white-space:nowrap"><span class="tx-type-tag${types[0]?.id === t.type_id ? ' first' : ''}" data-type-fixed="${t.type_id}">${esc(t.type_name ?? '')}</span> <small>${money(t.price ?? types.find((y) => y.id === t.type_id)?.price ?? 0)}</small></td>`
         : `<td><select data-type aria-label="Ticket ${no4(t.no)} type" ${t.void ? 'disabled' : ''}><option value="">—</option>${typeOpts(t)}</select></td>`) : ''}
       <td><select data-paid aria-label="Ticket ${no4(t.no)} paid by" ${t.void ? 'disabled' : ''}><option value="cash">Cash</option><option value="check" ${t.paid_by === 'check' ? 'selected' : ''}>Check</option></select></td>
-      <td style="font-size:13px">${t.void ? 'Void' : t.checked_in_at ? 'Checked in' : ''}</td></tr>`).join('');
+      <td style="font-size:13px">${t.void ? 'Void' : t.checked_in_at ? 'Checked in' : ''}</td></tr>`;
+    const head = `<thead><tr><th>No.</th><th>Sold</th><th>Buyer</th><th>Phone / email</th>${several ? '<th>Type</th>' : ''}<th>Paid</th><th></th></tr></thead>`;
+    const live = data.blocks.flatMap((x) => x.tickets).filter((t) => !t.void);
+    const onlineQty = data.online.reduce((n, o) => n + o.qty, 0);
+    const sold = live.filter((t) => t.sold_at).length + onlineQty, total = live.length + onlineQty;
+    const blocksPart = data.blocks.map((x) => `<section class="tx-sales-sec" data-sales-block="${x.id}">
+        <h4 class="tx-sales-h">Block ${esc(x.letter)} · #${no4(x.first_no)}–${no4(x.last_no)}${blockMix(x.tickets)}</h4>
+        <table class="tx-table">${head}<tbody>${x.tickets.map(rowOf).join('')}</tbody></table></section>`).join('');
+    const onlinePart = data.online.length ? `<section class="tx-sales-sec" data-sales-online>
+        <h4 class="tx-sales-h">Online · ${data.online.length} ${data.online.length === 1 ? 'order' : 'orders'}</h4>
+        <table class="tx-table"><thead><tr><th>Buyer</th><th>Phone / email</th><th>Tickets</th>${several ? '<th>Type</th>' : ''}<th>Paid</th><th>Amount</th></tr></thead><tbody>${data.online.map((o) => `<tr data-online-order="${o.order}">
+          <td><strong>${esc(o.name)}</strong></td><td style="font-size:14px">${esc(o.contact)}</td><td class="num">#${esc(o.nos)}</td>${several ? `<td style="font-size:14px">${esc(o.mix)}</td>` : ''}<td><span class="tx-pill green">Card</span></td><td style="font-weight:800">${money(o.amount)}</td></tr>`).join('')}</tbody></table>
+        <p class="tx-help" style="margin:8px 2px 0">Online orders are paid on GiveButter; change them in Online orders.</p></section>` : '';
+    const who = data.student ? `${esc(data.student.name)}’s sales` : `Block ${esc(data.blocks[0]?.letter ?? '')} sales`;
+    const sub = data.student
+      ? `${data.student.code ? `Seller code ${spaced(data.student.code)} · ` : ''}${data.blocks.length} ${data.blocks.length === 1 ? 'block' : 'blocks'}${data.online.length ? ' + online' : ''} · ${sold} of ${total} sold`
+      : `No student · ${sold} of ${total} sold`;
     const d = dialog(`
-      <div class="tx-dlg-head"><span class="tx-display">Block ${esc(data.block.letter)} sales</span><button type="button" class="tx-x" data-close aria-label="Close">×</button></div>
-      <p class="tx-sub">${esc(data.block.student ?? 'No student')} · #${no4(data.block.first_no)}–${no4(data.block.last_no)}${blockMix(data.tickets)}. Tick each ticket that’s sold and add who bought it. Tickets bought together can share a name.</p>
-      <div style="margin-top:18px;max-height:min(56vh,560px);overflow:auto;border-radius:14px"><table class="tx-table"><thead><tr><th>No.</th><th>Sold</th><th>Buyer</th><th>Phone / email</th>${several ? '<th>Type</th>' : ''}<th>Paid</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="tx-dlg-head"><span class="tx-display">${who}</span><button type="button" class="tx-x" data-close aria-label="Close">×</button></div>
+      <p class="tx-sub">${sub}. Tick each ticket that’s sold and add who bought it. Tickets bought together can share a name.</p>
+      <div class="tx-sales-scroll" style="margin-top:18px;max-height:min(60vh,620px);overflow:auto;border-radius:14px">${blocksPart}${onlinePart}</div>
       <div class="tx-dlg-acts"><button type="button" class="tx-btn ghost" data-close>Cancel</button><button type="button" class="tx-btn orange" data-go>Save sales</button></div>`, true);
+    // Start at the block whose Sales was clicked.
+    const start = d.querySelector<HTMLElement>(`[data-sales-block="${blockId}"]`);
+    const box = d.querySelector<HTMLElement>('.tx-sales-scroll')!;
+    if (start && start !== box.firstElementChild) box.scrollTop += start.getBoundingClientRect().top - box.getBoundingClientRect().top - 4;
     d.querySelectorAll<HTMLInputElement>('[data-name]').forEach((inp) => inp.addEventListener('input', () => {
       const cb = inp.closest('tr')!.querySelector<HTMLInputElement>('[data-sold]')!; if (inp.value.trim() && !cb.disabled) cb.checked = true;
     }));
     d.querySelector('[data-go]')!.addEventListener('click', async () => {
-      const rows = [...d.querySelectorAll<HTMLElement>('tbody tr')].filter((tr) => !tr.querySelector<HTMLInputElement>('[data-name]')!.disabled).map((tr) => ({
-        id: Number(tr.dataset.id), sold: tr.querySelector<HTMLInputElement>('[data-sold]')!.checked,
-        name: tr.querySelector<HTMLInputElement>('[data-name]')!.value, contact: tr.querySelector<HTMLInputElement>('[data-contact]')!.value, paid_by: tr.querySelector<HTMLSelectElement>('[data-paid]')!.value,
-        type_id: Number(tr.querySelector<HTMLSelectElement>('[data-type]')?.value || tr.querySelector<HTMLElement>('[data-type-fixed]')?.dataset.typeFixed) || null,
+      const groups = [...d.querySelectorAll<HTMLElement>('[data-sales-block]')].map((sec) => ({
+        block: Number(sec.dataset.salesBlock),
+        rows: [...sec.querySelectorAll<HTMLElement>('tbody tr')].filter((tr) => !tr.querySelector<HTMLInputElement>('[data-name]')!.disabled).map((tr) => ({
+          id: Number(tr.dataset.id), sold: tr.querySelector<HTMLInputElement>('[data-sold]')!.checked,
+          name: tr.querySelector<HTMLInputElement>('[data-name]')!.value, contact: tr.querySelector<HTMLInputElement>('[data-contact]')!.value, paid_by: tr.querySelector<HTMLSelectElement>('[data-paid]')!.value,
+          type_id: Number(tr.querySelector<HTMLSelectElement>('[data-type]')?.value || tr.querySelector<HTMLElement>('[data-type-fixed]')?.dataset.typeFixed) || null,
+        })),
       }));
-      const untyped = several ? rows.filter((r) => r.sold && !r.type_id).length : 0;
+      const untyped = several ? groups.flatMap((g) => g.rows).filter((r) => r.sold && !r.type_id).length : 0;
       if (untyped) { toast(`Pick the type for ${untyped === 1 ? 'the ticket' : `the ${untyped} tickets`} marked sold.`, true); return; }
-      try { await api('tix-block-sales', { block: blockId, rows }); d.close(); reload(); } catch (e) { toast((e as Error).message, true); }
+      // Unticking a sold ticket clears its buyer: confirm first (Bobbie, Dec 17, 2026).
+      const wasSold = new Set(data.blocks.flatMap((x) => x.tickets).filter((t) => t.sold_at).map((t) => t.id));
+      const unsold = groups.flatMap((g) => g.rows).filter((r) => wasSold.has(r.id) && !r.sold && !r.name.trim()).length;
+      if (unsold && !confirm(`Mark ${unsold === 1 ? '1 ticket' : `${unsold} tickets`} unsold? ${unsold === 1 ? 'Its buyer is' : 'Their buyers are'} cleared.`)) return;
+      try { await api('tix-sales-save', { blocks: groups }); d.close(); reload(); } catch (e) { toast((e as Error).message, true); }
     });
   }
 }

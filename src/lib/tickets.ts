@@ -380,19 +380,61 @@ export async function markPrinted(eventId: number, blockIds: number[]) {
 }
 
 /** Editors' block sales list: set or clear each ticket's buyer. */
-export async function saveBlockSales(blockId: number, rows: { id: number; name: string; contact: string; paid_by: string; sold: boolean; type_id?: number | null }[]) {
+type SaleRow = { id: number; name: string; contact: string; paid_by: string; sold: boolean; type_id?: number | null };
+/** The updates for one block's Sales rows (each only touches a ticket of that block). */
+async function blockSalesStmts(blockId: number, rows: SaleRow[]) {
   const b = await DB().prepare('SELECT event_id FROM ticket_blocks WHERE id = ?').bind(blockId).first<{ event_id: number }>();
   if (!b) throw new Error('That block is gone.');
   const types = await listTypes(b.event_id, true), live = types.filter((x) => x.active);
   const t = nowSql();
-  await DB().batch(rows.map((r) => {
+  return rows.map((r) => {
     // Unsold again: the buyer goes, the printed type and price stay.
     if (!(r.sold || r.name.trim())) return DB().prepare("UPDATE tickets SET buyer_name = '', buyer_contact = '', paid_by = NULL, sold_at = NULL WHERE id = ? AND block_id = ? AND checked_in_at IS NULL").bind(r.id, blockId);
     // The type is printed on the ticket, so it's kept; only a ticket made without one takes the type picked here.
     const ty = types.find((x) => x.id === Number(r.type_id)) ?? (live.length === 1 ? live[0] : null);
     return DB().prepare('UPDATE tickets SET buyer_name = ?, buyer_contact = ?, paid_by = ?, sold_at = COALESCE(sold_at, ?), price = CASE WHEN type_id IS NULL THEN ? ELSE COALESCE(price, (SELECT y.price FROM ticket_types y WHERE y.id = tickets.type_id)) END, type_id = COALESCE(type_id, ?) WHERE id = ? AND block_id = ?')
       .bind(r.name.trim().slice(0, 120), r.contact.trim().slice(0, 120), ['cash', 'check', 'card'].includes(r.paid_by) ? r.paid_by : 'cash', t, ty?.price ?? null, ty?.id ?? null, r.id, blockId);
-  }));
+  });
+}
+export async function saveBlockSales(blockId: number, rows: SaleRow[]) {
+  const stmts = await blockSalesStmts(blockId, rows);
+  if (stmts.length) await DB().batch(stmts);
+}
+/** A student's Sales: every block's rows saved together, in one batch (all or nothing). */
+export async function saveSales(groups: { block: number; rows: SaleRow[] }[]) {
+  const stmts = (await Promise.all(groups.map((g) => blockSalesStmts(g.block, g.rows)))).flat();
+  if (stmts.length) await DB().batch(stmts);
+}
+/**
+ * A student's Sales for an event (Bobbie, Dec 17, 2026; mockup "J Stump’s sales"), opened from any of their blocks:
+ * every block they have for the event with its tickets, and the online orders credited to them (read only).
+ * A block with no student is shown alone.
+ */
+export async function studentSales(blockId: number) {
+  const b = await DB().prepare('SELECT b.*, s.name AS student, s.code AS student_code FROM ticket_blocks b LEFT JOIN students s ON s.id = b.student_id WHERE b.id = ?')
+    .bind(blockId).first<{ id: number; event_id: number; student_id: number | null; student: string | null; student_code: string | null }>();
+  if (!b) throw new Error('That block is gone.');
+  const same = b.student_id ? 'b.event_id = ? AND b.student_id = ?' : 'b.id = ?';
+  const args = b.student_id ? [b.event_id, b.student_id] : [b.id];
+  const [{ results: blocks }, { results: tickets }] = await Promise.all([
+    DB().prepare(`SELECT b.id, b.letter, b.first_no, b.last_no FROM ticket_blocks b WHERE ${same} ORDER BY b.first_no`).bind(...args).all<{ id: number; letter: string; first_no: number; last_no: number }>(),
+    DB().prepare(`SELECT t.*, y.name AS type_name FROM tickets t JOIN ticket_blocks b ON b.id = t.block_id LEFT JOIN ticket_types y ON y.id = t.type_id WHERE ${same} ORDER BY t.no`)
+      .bind(...args).all<Ticket & { type_name: string | null }>(),
+  ]);
+  const online: { order: number; name: string; contact: string; nos: string; mix: string; qty: number; amount: number }[] = [];
+  if (b.student_id) {
+    const { results } = await DB().prepare(`SELECT t.no, t.order_id, t.price, y.name AS type_name, o.name, o.email, o.phone FROM tickets t JOIN ticket_orders o ON o.id = t.order_id
+      LEFT JOIN ticket_types y ON y.id = t.type_id WHERE t.event_id = ? AND t.seller_id = ? AND t.void = 0 ORDER BY o.paid_at, o.id, t.no`)
+      .bind(b.event_id, b.student_id).all<{ no: number; order_id: number; price: number | null; type_name: string | null; name: string; email: string; phone: string }>();
+    const by = new Map<number, typeof results>();
+    for (const r of results) { const l = by.get(r.order_id) ?? []; l.push(r); by.set(r.order_id, l); }
+    for (const [order, l] of by) online.push({ order, name: l[0].name, contact: l[0].phone || l[0].email, nos: ranges(l.map((r) => r.no)), mix: mix(l.map((r) => r.type_name), true), qty: l.length, amount: l.reduce((n, r) => n + (r.price ?? 0), 0) });
+  }
+  return {
+    student: b.student_id ? { id: b.student_id, name: b.student, code: b.student_code } : null,
+    blocks: blocks.map((x) => ({ ...x, tickets: tickets.filter((t) => t.block_id === x.id) })),
+    online,
+  };
 }
 
 /* ---------- students ---------- */

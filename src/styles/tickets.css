@@ -384,3 +384,6 @@
 
 /* Credit an online order to a student after the sale */
 .tx-link { display: block; margin-top: 4px; padding: 0; border: 0; background: none; font: 700 12px var(--body); color: var(--orange-dark, #b8460f); text-decoration: underline; cursor: pointer; }
+/* A student's Sales: one section per block, then Online */
+.tx-sales-sec + .tx-sales-sec { margin-top: 18px; }
+.tx-sales-h { margin: 0 0 8px; font: 800 14px var(--body); text-transform: uppercase; letter-spacing: .06em; }

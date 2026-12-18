@@ -146,6 +146,13 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         await T.saveBlockSales(Number(b.block), (b.rows ?? []).map((r: any) => ({ id: Number(r.id), sold: !!r.sold, name: String(r.name ?? ''), contact: String(r.contact ?? ''), paid_by: String(r.paid_by ?? 'cash'), type_id: r.type_id ? Number(r.type_id) : null })));
         return json({ ok: true });
       }
+      case 'tix-student-sales': try { return json(await T.studentSales(Number(b.block))); } catch (x) { return fail((x as Error).message, 404); }
+      case 'tix-sales-save': { // a student's Sales: every block's rows in one batch
+        const clean = (r: any) => ({ id: Number(r.id), sold: !!r.sold, name: String(r.name ?? ''), contact: String(r.contact ?? ''), paid_by: String(r.paid_by ?? 'cash'), type_id: r.type_id ? Number(r.type_id) : null });
+        const groups = (Array.isArray(b.blocks) ? b.blocks : []).slice(0, 200).map((g: any) => ({ block: Number(g.block), rows: (Array.isArray(g.rows) ? g.rows : []).slice(0, 500).map(clean) }));
+        try { await T.saveSales(groups); } catch (x) { return fail((x as Error).message); }
+        return json({ ok: true });
+      }
       case 'tix-block-reassign': await T.reassignBlock(Number(b.block), Number(b.student)); return json({ ok: true });
       case 'tix-block-takeback': return json({ ok: true, n: await T.takeBackUnsold(Number(b.block)) });
       case 'tix-block-void': await T.voidBlock(Number(b.block)); return json({ ok: true });

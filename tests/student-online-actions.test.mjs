@@ -8,7 +8,9 @@
 // Checked against the database. Local test server + test D1; makes and removes its own data.
 import { test, before, after, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { BASE, sql, q, startServer, stopServer, makeFixture, cleanup, edit, webhook, launchBrowser, checkTicketData } from './helpers/local.mjs';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { BASE, ROOT, sql, q, startServer, stopServer, makeFixture, cleanup, edit, webhook, launchBrowser, checkTicketData } from './helpers/local.mjs';
 
 let f, adult, child, one, two, browser, blocks;
 before(async () => {
@@ -102,6 +104,17 @@ test('in the browser: the Actions menu prints and opens Sales; saving a sale upd
   await page.click('.tx-menu [data-m=sales]');
   const dlg = page.locator('dialog.tx-dlg');
   await dlg.waitFor();
+  // The student's whole Sales (mockup "J Stump’s sales"): every block of theirs, then their online orders, read only.
+  assert.equal(await dlg.locator('.tx-dlg-head .tx-display').textContent(), `${one.name}’s sales`);
+  assert.match(await dlg.locator('.tx-sub').innerText(), new RegExp(`Seller code ${one.code.slice(0, 3)} ${one.code.slice(3)} · 2 blocks \\+ online · 3 of 9 sold`));
+  assert.deepEqual(await dlg.locator('[data-sales-block]').evaluateAll((els) => els.map((e) => Number(e.dataset.salesBlock))), blocks);
+  assert.deepEqual(await dlg.locator('[data-sales-block] tbody tr').count(), 6);
+  const onl = await dlg.locator('[data-sales-online] tbody tr').evaluateAll((els) => els.map((e) => [...e.cells].map((c) => c.textContent.trim()).join(' ')));
+  const [ol] = sql(`SELECT o.name, GROUP_CONCAT(t.no) AS nos FROM ticket_orders o JOIN tickets t ON t.order_id = o.id WHERE o.event_id = ${f.event.id} AND o.seller_id = ${one.id} GROUP BY o.id ORDER BY o.id`);
+  assert.equal(onl.length, 2);
+  assert.match(onl[0], new RegExp(`^Pat Payer .*#${String(ol[0].nos.split(',')[0]).padStart(4, '0')}.* 2 Adult Card \\$20$`));
+  assert.match(onl[1], /^Lee Ortiz .* 1 Child Card \$5$/);
+  assert.equal(await dlg.locator('[data-sales-online] input').count(), 0, 'online orders are read only');
   const first = dlg.locator('tbody tr').first();
   await first.locator('[data-name]').fill('Paper Buyer');
   await dlg.locator('[data-go]').click();
@@ -137,6 +150,13 @@ test('the door list: Sold by is first initial + last name, with an Online tag fo
   });
   assert.doesNotMatch(html, /Z\. O\.|One O\./, 'never the old first name + last initial');
   assert.match(html, /Block [A-Z]+ · Z\. One/, 'tickets with no buyer on file use the same name style');
+  // Online tickets by number (Bobbie, Dec 17, 2026): one line per online order, in ticket-number order, as in the database.
+  const sec = html.slice(html.indexOf('data-online-by-no'), html.indexOf('</section>', html.indexOf('data-online-by-no')));
+  const lines = [...sec.matchAll(/<tr[^>]*>(?:(?!<\/tr>)[\s\S])*?<\/tr>/g)].slice(1).map((m) => [...m[0].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((c) => text(c[1]).trim()));
+  const [orders] = sql(`SELECT o.name, MIN(t.no) AS first, COUNT(*) AS n FROM tickets t JOIN ticket_orders o ON o.id = t.order_id
+    WHERE t.event_id = ${f.event.id} AND t.void = 0 GROUP BY o.id ORDER BY first`);
+  assert.deepEqual(lines.map((l) => [l[1].split(/[–,]/)[0], l[2], Number(l[3])]), orders.map((o) => [String(o.first).padStart(4, '0'), o.name.split(' ').reverse().join(', '), o.n]));
+  assert.ok(lines.length >= 4, 'every online order is there');
 });
 
 // Crediting an online order to a student after the sale (Bobbie, Dec 17, 2026): set, change or remove who it counts
@@ -209,4 +229,105 @@ test('in the browser: Credit a student on an online order, and the GiveButter no
   await page.waitForFunction((id) => document.querySelector(`[data-panel=orders] [data-credit="${id}"]`)?.textContent === 'Change', o.id);
   assert.equal(await page.locator('[data-tab=orders]').getAttribute('aria-selected'), 'true', 'still on the Online orders tab');
   await ctx.close();
+});
+
+// A student's Sales on the server: what it returns matches the rows; saving several blocks is one batch (all or nothing).
+test('tix-student-sales returns every block of the student and their online orders, as in the database', async () => {
+  const r = await edit(f, { action: 'tix-student-sales', block: blocks[1] });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.student, { id: one.id, name: one.name, code: one.code });
+  assert.deepEqual(r.body.blocks.map((b) => b.id), blocks);
+  for (const b of r.body.blocks) {
+    const [rows] = sql(`SELECT id, no, buyer_name FROM tickets WHERE block_id = ${b.id} ORDER BY no`);
+    assert.deepEqual(b.tickets.map((t) => [t.id, t.no, t.buyer_name]), rows.map((t) => [t.id, t.no, t.buyer_name]));
+  }
+  const [orders] = sql(`SELECT o.id, o.name, COUNT(t.id) AS n, SUM(t.price) AS amt FROM ticket_orders o JOIN tickets t ON t.order_id = o.id AND t.void = 0
+    WHERE o.event_id = ${f.event.id} AND t.seller_id = ${one.id} GROUP BY o.id ORDER BY o.paid_at, o.id`);
+  assert.deepEqual(r.body.online.map((o) => [o.order, o.name, o.qty, o.amount]), orders.map((o) => [o.id, o.name, o.n, o.amt]));
+  assert.equal((await edit(f, { action: 'tix-student-sales', block: 99999999 })).status, 404);
+});
+
+test('tix-sales-save saves rows of several blocks together; a bad block refuses the lot and nothing changes', async () => {
+  const [[a]] = sql(`SELECT id FROM tickets WHERE block_id = ${blocks[0]} AND sold_at IS NULL ORDER BY no LIMIT 1`);
+  const [[b]] = sql(`SELECT id FROM tickets WHERE block_id = ${blocks[1]} AND sold_at IS NULL ORDER BY no LIMIT 1`);
+  const row = (id, name) => ({ id, sold: true, name, contact: '574-555-0199', paid_by: 'check', type_id: adult.id });
+  const snap = () => sql(`SELECT id, buyer_name, buyer_contact, paid_by, sold_at IS NOT NULL AS sold FROM tickets WHERE event_id = ${f.event.id} ORDER BY id`)[0];
+  const s0 = snap();
+  const bad = await edit(f, { action: 'tix-sales-save', blocks: [{ block: blocks[0], rows: [row(a.id, 'Should Not')] }, { block: 99999999, rows: [] }] });
+  assert.equal(bad.status, 400); assert.match(bad.body.error, /gone/);
+  assert.deepEqual(snap(), s0, 'nothing changed');
+  // A ticket id sent under the wrong block isn't touched.
+  assert.equal((await edit(f, { action: 'tix-sales-save', blocks: [{ block: blocks[0], rows: [row(b.id, 'Wrong Block')] }] })).status, 200);
+  assert.deepEqual(snap(), s0, 'a ticket of another block is left alone');
+  assert.equal((await edit(f, { action: 'tix-sales-save', blocks: [{ block: blocks[0], rows: [row(a.id, 'Block One Buyer')] }, { block: blocks[1], rows: [row(b.id, 'Block Two Buyer')] }] })).status, 200);
+  const s1 = snap();
+  const changed = s1.filter((t, i) => JSON.stringify(t) !== JSON.stringify(s0[i]));
+  assert.deepEqual(changed.map((t) => [t.id, t.buyer_name, t.buyer_contact, t.paid_by, t.sold]), [[a.id, 'Block One Buyer', '574-555-0199', 'check', 1], [b.id, 'Block Two Buyer', '574-555-0199', 'check', 1]].sort((x, y) => x[0] - y[0]));
+});
+
+// Nothing destructive without confirming (Bobbie, Dec 17, 2026): Cancel on the confirm changes nothing; OK goes ahead.
+test('in the browser: Reassign, unselling a ticket and removing a credit ask first; Cancel changes nothing', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1300, height: 900 }, extraHTTPHeaders: { Cookie: f.cookie, 'cf-connecting-ip': `${f.tag}-cf` } });
+  const page = await ctx.newPage();
+  const answer = (ok) => new Promise((done) => page.once('dialog', async (d) => { const m = d.message(); ok ? await d.accept() : await d.dismiss(); done(m); }));
+  await page.goto(`${BASE}/events/${f.event.slug}`);
+  const all = () => sql(`SELECT id, student_id FROM ticket_blocks WHERE event_id = ${f.event.id} ORDER BY id; SELECT id, buyer_name, sold_at IS NOT NULL AS sold, seller_id FROM tickets WHERE event_id = ${f.event.id} ORDER BY id; SELECT id, seller_id FROM ticket_orders WHERE event_id = ${f.event.id} ORDER BY id`);
+
+  // Reassign: Cancel, then OK.
+  const reassignTo = async (ok) => {
+    await page.click(`[data-menu="${blocks[1]}"]`);
+    await page.click('.tx-menu [data-m=reassign]');
+    const dlg = page.locator('dialog.tx-dlg');
+    await dlg.locator('[data-students] input').fill('Student Two');
+    await dlg.locator(`.tx-suggest [data-id="${two.id}"]`).click();
+    const asked = answer(ok);
+    await dlg.locator('[data-go]').click();
+    return asked;
+  };
+  let s0 = all();
+  assert.match(await reassignTo(false), /^Move block [A-Z]+ to .*Student Two\?/);
+  await page.locator('dialog.tx-dlg [data-close]').first().click();
+  assert.deepEqual(all(), s0, 'Cancel: nothing changed');
+  await reassignTo(true);
+  await page.waitForFunction(() => !document.querySelector('dialog.tx-dlg'));
+  assert.equal(sql(`SELECT student_id FROM ticket_blocks WHERE id = ${blocks[1]}`)[0][0].student_id, two.id);
+  await edit(f, { action: 'tix-block-reassign', block: blocks[1], student: one.id }); // back for the other tests
+  await page.reload();
+
+  // Unticking a sold ticket in Sales: Cancel keeps the sale.
+  const [[sold]] = sql(`SELECT id FROM tickets WHERE block_id = ${blocks[0]} AND buyer_name = 'Paper Buyer'`);
+  await page.click(`[data-menu="${blocks[0]}"]`);
+  await page.click('.tx-menu [data-m=sales]');
+  const sales = page.locator('dialog.tx-dlg');
+  const tr = sales.locator(`tr[data-id="${sold.id}"]`);
+  await tr.locator('[data-name]').fill('');
+  await tr.locator('[data-sold]').uncheck();
+  s0 = all();
+  let asked = answer(false);
+  await sales.locator('[data-go]').click();
+  assert.match(await asked, /^Mark 1 ticket unsold\? Its buyer is cleared\./);
+  assert.deepEqual(all(), s0, 'Cancel: still sold');
+  await sales.locator('[data-close]').first().click();
+
+  // Removing an order's credit: Cancel keeps it.
+  const [[o]] = sql(`SELECT id, seller_id FROM ticket_orders WHERE event_id = ${f.event.id} AND name = 'Pat Payer'`);
+  await page.click('[data-tab=orders]');
+  await page.click(`[data-panel=orders] [data-credit="${o.id}"]`);
+  asked = answer(false);
+  await page.locator('dialog.tx-dlg [data-clear]').click();
+  assert.match(await asked, /^Remove the credit\? Pat Payer’s order won’t count for .*Student One any more\./);
+  assert.deepEqual(all(), s0, 'Cancel: still credited');
+  assert.equal(sql(`SELECT seller_id FROM ticket_orders WHERE id = ${o.id}`)[0][0].seller_id, one.id);
+  await ctx.close();
+});
+
+test('every destructive editor action asks first (confirm before the request)', () => {
+  const src = ['src/edit/tickets-admin.ts', 'src/edit/manage.ts', 'src/edit/edit.ts'].map((p) => readFileSync(join(ROOT, p), 'utf8')).join('\n');
+  // For each action, the 1,200 characters of code before its request must contain a confirm(.
+  for (const action of ['tix-block-reassign', 'tix-block-takeback', 'tix-block-void', 'tix-order-delete', 'tix-order-credit', 'tix-sales-save', 'tix-student-remove', 'tix-student-code', 'invite-cancel', 'user-remove', 'discard', 'media-delete']) {
+    const at = src.indexOf(`'${action}'`);
+    assert.ok(at > 0, `${action} is sent somewhere`);
+    assert.match(src.slice(Math.max(0, at - 1200), at), /confirm\(/, `${action} asks first`);
+  }
+  assert.match(src, /if \(!confirm\(label\)\) return;\s*await api\('delete'/, 'Delete asks first');
 });

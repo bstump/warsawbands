@@ -231,7 +231,7 @@ const RENDER: Record<Tab, (el: HTMLElement, ctx: Ctx) => Promise<void>> = {
       try { await api('user-role', { ref: `user:${s.dataset.role}`, role: s.value }); } catch (x) { alert((x as Error).message); ctx.reload(); }
     }));
     el.querySelectorAll<HTMLElement>('[data-remove]').forEach((b) => b.addEventListener('click', async () => { if (confirm('Remove this person’s access?')) { await api('user-remove', { ref: `user:${b.dataset.remove}` }); ctx.reload(); } }));
-    el.querySelectorAll<HTMLElement>('[data-cancel]').forEach((b) => b.addEventListener('click', async () => { await api('invite-cancel', { email: b.dataset.cancel }); ctx.reload(); }));
+    el.querySelectorAll<HTMLElement>('[data-cancel]').forEach((b) => b.addEventListener('click', async () => { if (!confirm(`Cancel the invite to ${b.dataset.cancel}? The link in their email stops working.`)) return; await api('invite-cancel', { email: b.dataset.cancel }); ctx.reload(); }));
   },
 
   async contacts(el, ctx) {

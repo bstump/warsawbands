@@ -134,7 +134,11 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   The Ticket blocks list has **one line per student** (Bobbie, Dec 17, 2026): name and seller code once ("2 blocks · 3 of 10 sold"), each of their
   blocks underneath with its own numbers and one **Actions** menu (Print tickets, Sales, Reassign, Take back unsold tickets, Void; Bobbie, Dec 17, 2026) (`<tbody data-student-group>`; search shows or hides the whole student).
   Under a student's blocks an **Online** line lists the online orders credited to them ("2 orders · 3 tickets · $25", buyers underneath; void tickets left out);
-  a student who only sold online gets a group too. Its "Paid on GiveButter" note is centered in the same column as the Actions buttons.
+  a student who only sold online gets a group too. Actions › Sales opens the **student's Sales** ("<name>’s sales", mockup "J Stump’s sales"):
+  every block they have for the event (editable, starts at the block clicked) and their online orders (read only); saved in one batch
+  (`tix-student-sales` / `tix-sales-save`, `studentSales` / `saveSales`).
+  **Nothing destructive without a confirm** (Bobbie, Dec 17, 2026): Reassign, Take back, Void, delete/remove anything, cancel an invite,
+  change/remove an order's credit, and saving Sales that unsells a ticket all ask first (`tests/student-online-actions.test.mjs` checks). Its "Paid on GiveButter" note is centered in the same column as the Actions buttons.
   An online order can be credited to a student after the sale, or changed or un-credited ("Credit a student" / "Change" under Credit to;
   `tix-order-credit` → `creditOrder`, order + its tickets in one batch, only active students; Bobbie, Dec 17, 2026). On phones (≤720px) each student is a card (`.tx-ph-head` header), nothing scrolls sideways.
   The door list's Sold by is first initial + last name ("J. Stump", `stickerName`), with an Online tag for a student's online order (`tests/student-online-actions.test.mjs`).
@@ -195,7 +199,7 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   overpayments, seller codes) while editors make paper blocks and record paper sales; checks every order, ticket number 1…N, codes, blocks untouched.
   Scale up with `LOAD_RATE=20 LOAD_ORDERS=500 npm test -- tests/load-orders.test.mjs` (passed Dec 17, 2026).
 - **Door:** `/events/<slug>/scan` (editors) reads QR codes with the camera (jsQR). The ticket list is saved on the phone, so it keeps
-  working offline; check-ins queue and sync later. The bar shows when the list was last updated. Printable door list too (Bobbie had the spreadsheet download removed).
+  working offline; check-ins queue and sync later. The bar shows when the list was last updated. Printable door list too (Bobbie had the spreadsheet download removed): buyers by last name, then **Online tickets by number** (one line per online order in ticket-number order, so a ticket is easy to find by its number; Bobbie, Dec 17, 2026), then tickets with no buyer on file.
 - **Proposal Worker (to be removed now that tickets are live):** wrangler env `tickets` → `warsawbands-tickets` on workers.dev with its own D1 copy (`warsawbands-tickets`), no
   domains, no cron. Deploy with `npm run deploy:tickets` (the env is chosen at build time via `CLOUDFLARE_ENV`).
 

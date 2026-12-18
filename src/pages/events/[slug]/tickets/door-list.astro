@@ -29,13 +29,21 @@ for (const t of all.filter((t) => !t.order_id && !(t.sold_at && t.buyer_name))) 
   g.nos.push(t.no); byBlock.set(k, g);
 }
 const loose = [...byBlock.values()];
+// Online tickets by number (Bobbie, Dec 17, 2026): one line per online order, in ticket-number order, so a ticket can be
+// found by its number at the door.
+const byOrder = new Map<number, { nos: number[]; kinds: (string | null)[]; name: string; seller: string; in: boolean }>();
+for (const t of all.filter((t) => t.order_id)) {
+  const g = byOrder.get(t.order_id!) ?? { nos: [], kinds: [], name: t.buyer_name ? lastFirst(t.buyer_name) : '', seller: t.seller ? stickerName(t.seller) : '', in: true };
+  g.nos.push(t.no); g.kinds.push(t.type_name); g.in = g.in && !!t.checked_in_at; byOrder.set(t.order_id!, g);
+}
+const onlineByNo = [...byOrder.values()].map((g) => ({ ...g, nos: g.nos.sort((a, b) => a - b) })).sort((a, b) => a.nos[0] - b.nos[0]);
 const when = `${fmtDow(e.date)}, ${fmtShort(e.date)}${e.time && !e.time_tbd ? ` · ${fmtTime(e.time, 0)}` : ''}`;
 ---
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Door list · {e.title}</title><meta name="robots" content="noindex">
 <link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
-  @page { size: letter; margin: 40px 44px 44px; @bottom-left { content: 'Sorted by last name · every ticket number is listed once'; font: 10px Archivo, sans-serif; color: #000; } @bottom-right { content: 'Page ' counter(page) ' of ' counter(pages); font: 10px Archivo, sans-serif; color: #000; } }
+  @page { size: letter; margin: 40px 44px 44px; @bottom-left { content: 'Buyers by last name · online tickets also by number'; font: 10px Archivo, sans-serif; color: #000; } @bottom-right { content: 'Page ' counter(page) ' of ' counter(pages); font: 10px Archivo, sans-serif; color: #000; } }
   * { box-sizing: border-box; }
   body { margin: 0; font: 12px/1.4 Archivo, system-ui, sans-serif; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .bar { position: sticky; top: 0; background: #000; color: #fbefc4; padding: 12px 20px; display: flex; gap: 14px; align-items: center; font-weight: 700; }
@@ -70,13 +78,20 @@ const when = `${fmtDow(e.date)}, ${fmtShort(e.date)}${e.time && !e.time_tbd ? ` 
         <tr><td style="width:18px"><span class="box">{r.in ? '✓' : ''}</span></td><td style="font-weight:700">{r.name}</td><td>{r.contact}</td><td style="text-align:center;font-weight:800">{r.nos.length}</td>{several && <td>{mix(r.kinds, true)}</td>}<td style="font-variant-numeric:tabular-nums">{ranges(r.nos)}</td><td data-sold-by>{r.seller}{r.online && (r.seller ? <> <span class="tag">Online</span></> : 'Online')}</td></tr>
       ))}</tbody>
     </table>
+    {onlineByNo.length > 0 && <section data-online-by-no>
+      <h2>Online tickets by number</h2>
+      <table><thead><tr><th>In</th><th>Ticket #</th><th>Buyer</th><th>Qty</th>{several && <th>Kind</th>}<th>Sold by</th></tr></thead>
+        <tbody>{onlineByNo.map((r) => (
+          <tr><td style="width:18px"><span class="box">{r.in ? '✓' : ''}</span></td><td style="font-weight:800;font-variant-numeric:tabular-nums">{ranges(r.nos)}</td><td style="font-weight:700">{r.name}</td><td style="text-align:center;font-weight:800">{r.nos.length}</td>{several && <td>{mix(r.kinds, true)}</td>}<td>{r.seller ? <>{r.seller} <span class="tag">Online</span></> : 'Online'}</td></tr>
+        ))}</tbody></table>
+    </section>}
     <div class="note"><strong>Tickets with no buyer on file</strong> are still good: they were handed to students who haven’t typed in the buyer yet. They’re listed below by number{loose.length ? ` (e.g. #${ranges(loose[0].nos.slice(0, 20))} ${loose[0].label.split(' · ')[1] ?? ''})` : ''} so they can be checked off too.</div>
     {loose.length > 0 && <>
       <h2>Tickets with no buyer on file</h2>
       <table><thead><tr><th>Block · student</th><th>Ticket #</th></tr></thead>
         <tbody>{loose.map((g) => <tr><td style="font-weight:700;width:40%">{g.label}</td><td style="font-variant-numeric:tabular-nums">{ranges(g.nos)}</td></tr>)}</tbody></table>
     </>}
-    <div class="foot"><span>Sorted by last name · every ticket number is listed once</span></div>
+    <div class="foot"><span>Buyers by last name · online tickets also by number</span></div>
   </div>
 <script>document.querySelectorAll<HTMLButtonElement>('[data-print]').forEach((b) => b.addEventListener('click', () => window.print()));</script>
 </body></html>
