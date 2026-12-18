@@ -154,7 +154,7 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
   <div data-panel="orders" hidden style="margin-top:18px">
     {pending.length > 0 && <div class="tx-waiting" data-waiting>
       <h3 class="tx-h3" style="margin-top:0"><span class="tx-display">Waiting for payment</span><span style="font-size:14px;font-weight:600">{pending.length}</span></h3>
-      <p class="tx-help" style="margin:0 0 12px">These buyers started checkout, but GiveButter hasn’t confirmed a payment yet. That usually takes a minute or two. If one stays here, check GiveButter, or contact the buyer: they may not have finished paying.</p>
+      <p class="tx-help" style="margin:0 0 12px">These buyers started checkout, but GiveButter hasn’t confirmed a payment yet. That usually takes a minute or two. If one stays here, check GiveButter: if the payment is there, use Mark paid to issue the tickets. If it isn’t, contact the buyer: they may not have finished paying.</p>
       <div class="tx-scroll"><table class="tx-table">
         <thead><tr><th>Buyer</th><th>Tickets</th><th>Credit to</th><th>Started</th><th>Amount</th><th></th></tr></thead>
         <tbody>{pending.map((o) => (
@@ -164,7 +164,7 @@ const gbTxUrl = (tid: string | null) => tid ? `https://dashboard.givebutter.com/
             <td>{o.seller ?? '—'}</td>
             <td style="font-size:14px">{stamp(o.created_at, false)}</td>
             <td style="font-weight:800">{money(o.amount)} <span class="tx-pill orange">Waiting</span>{donationOf(o) > 0 && <small data-gift>incl. {money(donationOf(o))} donation</small>}</td>
-            <td class="acts"><a class="tx-btn white xs" href={gbTxUrl(null)} target="_blank" rel="noopener">Check GiveButter</a> <button type="button" class="tx-btn white xs" data-order-delete={o.id} data-name={o.name}>Delete</button></td>
+            <td class="acts"><a class="tx-btn white xs" href={gbTxUrl(null)} target="_blank" rel="noopener">Check GiveButter</a> <button type="button" class="tx-btn white xs" data-order-paid={o.id} data-name={o.name} data-amount={o.amount} data-ordered={o.ordered}>Mark paid</button> <button type="button" class="tx-btn white xs" data-order-delete={o.id} data-name={o.name}>Delete</button></td>
           </tr>))}</tbody>
       </table></div>
       <h3 class="tx-h3"><span class="tx-display">Paid</span><span style="font-size:14px;font-weight:600">{orders.length}</span></h3>

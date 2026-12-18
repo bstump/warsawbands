@@ -218,6 +218,35 @@ function init(root: HTMLElement) {
     try { await api('tix-order-delete', { order: Number(b.dataset.orderDelete) }); toast('Order deleted'); reload(); } catch (e) { toast((e as Error).message, true); b.disabled = false; }
   }));
 
+  /* mark a waiting order paid: GiveButter took the payment but the site never heard (Bobbie, Dec 17, 2026) */
+  root.querySelectorAll<HTMLButtonElement>('[data-order-paid]').forEach((b) => b.addEventListener('click', () => {
+    const amount = Number(b.dataset.amount);
+    const d = dialog(`
+      <div class="tx-dlg-head"><span class="tx-display">Mark paid</span><button type="button" class="tx-x" data-close aria-label="Close">×</button></div>
+      <p class="tx-sub">${esc(b.dataset.name)} · ${esc(b.dataset.ordered)} · ${money(amount)}</p>
+      <p class="tx-help" style="margin-top:14px">For a payment GiveButter took that didn’t show up here. The tickets are issued and emailed to the buyer, the same as when GiveButter tells the site.</p>
+      <div style="display:flex;gap:14px;margin-top:16px;flex-wrap:wrap">
+        <label class="tx-field" style="flex:1 1 220px">GiveButter transaction ID<input name="gb" autocomplete="off" spellcheck="false"></label>
+        <label class="tx-field" style="width:150px">Amount paid ($)<input name="amt" inputmode="decimal" value="${(amount / 100).toFixed(2)}"></label>
+      </div>
+      <div style="font-size:12px;color:#5a4b3c;margin-top:6px">Find the payment in GiveButter’s transactions and copy its ID. If they paid less, they get the tickets it covers and can pay the rest.</div>
+      <div class="tx-dlg-acts"><button type="button" class="tx-btn ghost" data-close>Cancel</button><button type="button" class="tx-btn orange" data-go>Mark paid and issue tickets</button></div>`);
+    const go = d.querySelector<HTMLButtonElement>('[data-go]')!;
+    d.querySelector<HTMLInputElement>('[name=gb]')!.focus();
+    go.addEventListener('click', async () => {
+      const gb_id = d.querySelector<HTMLInputElement>('[name=gb]')!.value.trim();
+      const amt = Number(d.querySelector<HTMLInputElement>('[name=amt]')!.value.replace(/[$,\s]/g, ''));
+      if (!gb_id) { toast('Type the GiveButter transaction ID.', true); return; }
+      if (!(amt > 0)) { toast('Type the amount they paid.', true); return; }
+      go.disabled = true;
+      try {
+        const r = await api<{ issued: number; short: number; emailed: boolean }>('tix-order-paid', { event: Number(root.dataset.tix), order: Number(b.dataset.orderPaid), gb_id, amount: amt });
+        toast(`Paid: ${r.issued} ${r.issued === 1 ? 'ticket' : 'tickets'} issued${r.short ? `, ${r.short} still owed` : ''}${r.emailed ? ' and emailed' : ' (the email couldn’t be sent: use Resend)'}`);
+        d.close(); reload();
+      } catch (e) { toast((e as Error).message, true); go.disabled = false; }
+    });
+  }));
+
   /* ⋯ menu */
   let menu: HTMLElement | null = null;
   const closeMenu = () => { menu?.remove(); menu = null; };

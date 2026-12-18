@@ -14,7 +14,7 @@
  */
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
-import { fulfillOrder, refundOrder, linkGbIds, studentByCode, nowSql, listTypes, coverItems, parseItems, soldOnline, minusItems, topUpOrder } from '../../lib/tickets';
+import { fulfillOrder, refundOrder, linkGbIds, studentByCode, nowSql, listTypes, soldOnline, topUpOrder, fitPayment, gbIdUsed } from '../../lib/tickets';
 import { sendTicketEmail } from '../../lib/ticket-mail';
 
 const DB = () => env.DB;
@@ -80,7 +80,8 @@ export const POST: APIRoute = async ({ request, url }) => {
   const tx = body.data as Tx;
   const tid = String(tx.id);
   if (!tid || tid === 'undefined') return new Response('Bad request', { status: 400 });
-  if (await DB().prepare('SELECT 1 FROM ticket_orders WHERE gb_tid = ?1 UNION SELECT 1 FROM ticket_gb_ids WHERE gb_id = ?1').bind(tid).first()) return ok('already done');
+  // Already recorded (also when an editor marked the order paid by hand with this payment's or a sub-transaction's ID).
+  if (await gbIdUsed([tid, ...(tx.transactions ?? []).map((t) => String(t.id ?? ''))])) return ok('already done');
   // One campaign can serve many events: look at every event that uses it. GiveButter sends the campaign's short code
   // ("UH6JD1"); the event keeps the last part of the campaign link, which is the code itself or a name ending in
   // "-<code>" ("fish-fry-2026-test-uh6jd1"). Either matches, any case.
@@ -119,19 +120,7 @@ export const POST: APIRoute = async ({ request, url }) => {
   }
   const ev = order ? evs.find((e) => e.id === order!.event_id)! : evs.length === 1 ? evs[0] : null;
   let orderId = order?.id;
-  if (order) {
-    // Tickets the payment covers: what the money pays for (dearest first), never more than ordered (nor more than
-    // GiveButter's ticket count, if any). Paying less than the order total drops the tickets it doesn't cover.
-    const want = parseItems(order);
-    const items = coverItems(want, paid, qty);
-    const n = items.reduce((k, i) => k + i.q, 0);
-    if (want.length && !n) return ok('payment too small for a ticket');
-    if (want.length && (n !== order.qty || paid !== order.amount)) {
-      // Tickets the money didn't cover are kept as owed, so the buyer can pay the rest (Bobbie, Dec 17, 2026).
-      const owed = minusItems(want, items);
-      await DB().prepare('UPDATE ticket_orders SET qty = ?, amount = ?, items = ?, short = ? WHERE id = ?').bind(n, paid, JSON.stringify(items), owed.length ? JSON.stringify(owed) : null, order.id).run();
-    }
-  }
+  if (order && !(await fitPayment(order, paid, qty))) return ok('payment too small for a ticket');
   if (!orderId) {
     if (!qty) return ok('no tickets in this payment');
     // Bought straight on GiveButter with no order: only safe when the campaign belongs to one event.

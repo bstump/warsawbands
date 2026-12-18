@@ -367,13 +367,14 @@ export async function takeBackUnsold(blockId: number) {
 export async function voidBlock(blockId: number) {
   await DB().prepare('UPDATE tickets SET void = 1 WHERE block_id = ?').bind(blockId).run();
 }
-export async function markPrinted(blockIds: number[]) {
+export async function markPrinted(eventId: number, blockIds: number[]) {
+  blockIds = [...new Set(blockIds.map(Number).filter((n) => Number.isInteger(n) && n > 0))];
   if (!blockIds.length) return;
   // In groups of 90: D1 allows only 100 values in one query (printing 112 blocks at once failed, Dec 17, 2026).
   const t = nowSql(), stmts = [];
   for (let i = 0; i < blockIds.length; i += 90) {
     const ids = blockIds.slice(i, i + 90);
-    stmts.push(DB().prepare(`UPDATE ticket_blocks SET printed_at = ? WHERE id IN (${ids.map(() => '?').join(',')}) AND printed_at IS NULL`).bind(t, ...ids));
+    stmts.push(DB().prepare(`UPDATE ticket_blocks SET printed_at = ? WHERE event_id = ? AND id IN (${ids.map(() => '?').join(',')}) AND printed_at IS NULL`).bind(t, eventId, ...ids));
   }
   await DB().batch(stmts);
 }
@@ -759,6 +760,56 @@ export async function deletePendingOrder(orderId: number) {
   const r = await DB().prepare("DELETE FROM ticket_orders WHERE id = ? AND status = 'pending' AND NOT EXISTS (SELECT 1 FROM tickets t WHERE t.order_id = ticket_orders.id)")
     .bind(orderId).run();
   if (!r.meta.changes) throw new Error('Only an order still waiting for payment can be deleted.');
+}
+/**
+ * Fit a waiting order to the money paid, before `fulfillOrder` issues it: the tickets the money covers (dearest first,
+ * never more than ordered, nor than `maxQty` if GiveButter gave a count); the rest are kept as owed (`short`) so the
+ * buyer can pay the rest. Returns how many tickets it covers, or 0 if the money doesn't cover one (nothing changes then).
+ * Used by the GiveButter webhook and by an editor's Mark paid.
+ */
+export async function fitPayment(o: Pick<Order, 'id' | 'qty' | 'amount' | 'items'>, paid: number, maxQty = 0) {
+  const want = parseItems(o);
+  if (!want.length) return o.qty; // an old order without items: as ordered
+  const items = coverItems(want, paid, maxQty);
+  const n = items.reduce((k, i) => k + i.q, 0);
+  if (!n) return 0;
+  if (n !== o.qty || paid !== o.amount) {
+    // Tickets the money didn't cover are kept as owed, so the buyer can pay the rest (Bobbie, Dec 17, 2026).
+    const owed = minusItems(want, items);
+    await DB().prepare("UPDATE ticket_orders SET qty = ?, amount = ?, items = ?, short = ? WHERE id = ? AND status = 'pending'")
+      .bind(n, paid, JSON.stringify(items), owed.length ? JSON.stringify(owed) : null, o.id).run();
+  }
+  return n;
+}
+/** A GiveButter id already on an order (as its payment, or linked to it)? */
+export async function gbIdUsed(ids: string[]) {
+  const list = [...new Set(ids.map(String).filter(Boolean))].slice(0, 40);
+  if (!list.length) return null;
+  const q = list.map(() => '?').join(',');
+  return (await DB().prepare(`SELECT id FROM ticket_orders WHERE gb_tid IN (${q}) UNION SELECT order_id FROM ticket_gb_ids WHERE gb_id IN (${q}) LIMIT 1`)
+    .bind(...list, ...list).first<{ id: number }>())?.id ?? null;
+}
+/**
+ * An editor marks a waiting order paid, for a payment GiveButter took but the site never heard about (Bobbie, Dec 17,
+ * 2026). The same as the webhook would do: the money covers what it covers (the rest owed, with "Pay the rest"), the
+ * tickets are issued once, and the GiveButter transaction ID is kept on the order, so a late webhook for the same
+ * payment adds nothing and a GiveButter refund still finds it. Anything refused changes nothing.
+ */
+export async function markOrderPaid(eventId: number, orderId: number, gbId: unknown, paid: number) {
+  const id = String(gbId ?? '').trim().replace(/^#/, '');
+  if (!/^[A-Za-z0-9_-]{4,64}$/.test(id)) throw new Error('Type the GiveButter transaction ID (letters and numbers, from the payment in GiveButter).');
+  if (!Number.isInteger(paid) || paid <= 0 || paid > 1_000_000) throw new Error('Type the amount they paid.');
+  const o = await DB().prepare('SELECT * FROM ticket_orders WHERE id = ? AND event_id = ?').bind(orderId, eventId).first<Order>();
+  if (!o) throw new Error('That order is gone.');
+  if (o.status !== 'pending') throw new Error('That order is already paid.');
+  if (await gbIdUsed([id])) throw new Error('That GiveButter transaction is already recorded on an order.');
+  const n = await fitPayment(o, paid);
+  if (!n) throw new Error(`${paid / 100 % 1 ? `$${(paid / 100).toFixed(2)}` : `$${paid / 100}`} doesn’t cover a ticket on this order.`);
+  const r = await fulfillOrder(o.id, id);
+  if (!r || !('issued' in r) || !r.issued) throw new Error('That order is already paid.');
+  await linkGbIds(o.id, [id]);
+  const after = await DB().prepare('SELECT short FROM ticket_orders WHERE id = ?').bind(o.id).first<Pick<Order, 'short'>>();
+  return { token: o.token, email: o.email, issued: n, short: shortOf(after ?? { short: null }).qty };
 }
 export async function listPendingOrders(eventId: number) {
   const [{ results }, types] = await Promise.all([

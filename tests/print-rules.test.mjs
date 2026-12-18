@@ -54,7 +54,7 @@ test('a void or sold-out block prints nothing, and its Print button is disabled'
     assert.deepEqual(printed(html), []);
     assert.match(html, /Nothing to print: every ticket in this block is sold or void\./);
   }
-  // A block voided before it was ever printed isn't marked printed by opening its sheet.
+  // A block voided before it was ever printed isn't marked printed by opening its sheet (nor is any block: only the print dialog marks).
   const d = (await edit(f, { action: 'tix-blocks', event: f.event.id, students: [f.students[1].id], types: [{ id: f.types[0].id, n: 1 }] })).body.blocks[0];
   await edit(f, { action: 'tix-block-void', block: d });
   await print(`?block=${d}`);

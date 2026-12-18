@@ -127,6 +127,7 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   "Take back unsold tickets" leaves tickets already scanned at the door (they were used). When every ticket in a block is sold or void,
   its ⋯ menu greys out "Reassign to another student" and "Take back unsold tickets" and the server refuses both (Bobbie, Dec 17, 2026). Removing a student credited on
   anything (tickets, blocks or an online order, even unpaid) hides them (`active = 0`) instead of deleting.
+  A block counts as printed when the print dialog opens (`beforeprint` → `tix-mark-printed`), not when its print page is opened (Bobbie, Dec 17, 2026).
   Printing never reprints sold, checked-in or void tickets (Bobbie, Dec 17, 2026); a block's Print button is disabled when
   the block is void or every ticket is sold.
   Editors record who bought paper tickets in a block's Sales dialog.
@@ -154,6 +155,10 @@ See `AGENTS.md` for Astro dev-server conventions and `README.md` for setup and d
   **Waiting for payment** (Bobbie, Dec 17, 2026): pending online orders are listed for editors at the top of the Online orders tab
   (buyer, email/phone, what they ordered, seller, when they started, amount, "Check GiveButter"), the tab says "· N waiting" and the
   overview has a one-line note, so editors can contact a buyer whose payment never came through (`listPendingOrders`).
+  **Mark paid** (Bobbie, Dec 17, 2026): when GiveButter took a payment the site never heard about, an editor clicks Mark paid on the
+  waiting order and types the GiveButter transaction ID and the amount (`tix-order-paid` → `markOrderPaid`). Same as the webhook
+  (`fitPayment` is shared: short payments keep owed tickets), tickets emailed; the ID is kept (`gb_tid` + `ticket_gb_ids`), so a late
+  webhook for it or a sub-transaction says "already done" (`gbIdUsed`) and refunds still find the order. `tests/mark-order-paid.test.mjs`.
 - **Envelope stickers** (mockups: canvas page "Tickets", rows "Proposal — envelope stickers"; Bobbie approved): "Print envelope
   stickers" next to "Make ticket blocks" opens `/events/<slug>/tickets/stickers`: one 2″ × 4″ label per student with blocks for
   that event (10 a Letter sheet, Avery 5163/8163 layout), printed once per event: the event and date, "Buy tickets from", the

@@ -136,6 +136,7 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
         const ids = await T.makeBlocks(Number(b.event), (b.students ?? []).map(Number), mix);
         return json({ ok: true, blocks: ids });
       }
+      case 'tix-mark-printed': await T.markPrinted(Number(b.event), Array.isArray(b.blocks) ? b.blocks : []); return json({ ok: true });
       case 'tix-block': {
         const block = await DB().prepare('SELECT b.*, s.name AS student FROM ticket_blocks b LEFT JOIN students s ON s.id = b.student_id WHERE b.id = ?').bind(Number(b.block)).first();
         if (!block) return fail('That block is gone.', 404);
@@ -149,6 +150,12 @@ export const POST: APIRoute = async ({ request, locals, url }) => {
       case 'tix-block-takeback': return json({ ok: true, n: await T.takeBackUnsold(Number(b.block)) });
       case 'tix-block-void': await T.voidBlock(Number(b.block)); return json({ ok: true });
       case 'tix-order-delete': try { await T.deletePendingOrder(Number(b.order)); } catch (x) { return fail((x as Error).message); } return json({ ok: true });
+      case 'tix-order-paid': { // a GiveButter payment the webhook missed, recorded by an editor (Bobbie, Dec 17, 2026)
+        let r;
+        try { r = await T.markOrderPaid(Number(b.event), Number(b.order), b.gb_id, Math.round(Number(b.amount) * 100)); } catch (x) { return fail((x as Error).message); }
+        const emailed = r.email ? await sendTicketEmail(r.token, url.origin) : false;
+        return json({ ok: true, issued: r.issued, short: r.short, emailed });
+      }
       case 'tix-resend': {
         const o = await DB().prepare('SELECT token FROM ticket_orders WHERE id = ?').bind(Number(b.order)).first<{ token: string }>();
         if (!o) return fail('That order is gone.', 404);

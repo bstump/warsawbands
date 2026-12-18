@@ -3,7 +3,7 @@
    Laid out for Avery 5371 perforated business cards: 2 × 5 cards of 3.5″ × 2″, no gaps, 0.5″ top/bottom and 0.75″ side margins.
    The side margins are perforated per card, so each card tears off with a 0.75″ stub: the stub gets the type and number,
    sideways (mockup "Ticket stub in the margin"). The left column is printed upside down so its stubs land in the left margin. */
-import { getTicketEventBySlug, blockTickets, eventBlockTickets, listBlocks, listTypes, markPrinted, no4, showCode, qrSvg, stamp, money } from '../../../../lib/tickets';
+import { getTicketEventBySlug, blockTickets, eventBlockTickets, listBlocks, listTypes, no4, showCode, qrSvg, stamp, money } from '../../../../lib/tickets';
 import { fmtShort, fmtDow, fmtTime } from '../../../../lib/format';
 import { env } from 'cloudflare:workers';
 
@@ -56,7 +56,8 @@ for (let i = 0; i < all.length; i += 10) {
   const letters = [...new Set(t.map((x) => x.letter))];
   pages.push({ head: `${e.title} · ${letters.length > 1 ? 'Blocks' : 'Block'} ${letters.join(', ')} · #${no4(t[0].no)}–${no4(t[t.length - 1].no)}`, tickets: t });
 }
-await markPrinted(blocks.map((b) => b.id));
+// Blocks are marked printed when the print dialog opens (the script below), not when this page is looked at
+// (Bobbie, Dec 17, 2026: opening a block's page marked it printed though nothing was printed).
 ---
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Tickets · {e.title}</title><meta name="robots" content="noindex">
@@ -111,7 +112,7 @@ await markPrinted(blocks.map((b) => b.id));
   .cut { position: absolute; bottom: .2in; left: .75in; right: .75in; font-size: 10px; color: #000; text-align: center; }
   @media print { body { background: #fff; } .bar { display: none; } .sheet { margin: 0; } .t, .s { outline: none; } }
 </style></head>
-<body>
+<body data-event={e.id} data-blocks={blocks.map((b) => b.id).join(',')}>
   <div class="bar">{pages.length ? <><button type="button" data-print>Print</button>{blocks.length > 1 && <span class="lay" role="group" aria-label="Layout"><a href={layoutUrl('blocks')} aria-current={layout === 'blocks' ? 'true' : undefined}>One block per page</a><a href={layoutUrl('together')} aria-current={layout === 'together' ? 'true' : undefined}>All blocks together</a></span>}<span>{pages.reduce((n, p) => n + p.tickets.length, 0)} tickets on {pages.length} {pages.length === 1 ? 'page' : 'pages'}{skipped > 0 && ` · ${skipped} sold ${skipped === 1 ? 'ticket' : 'tickets'} left out`} · Avery 5371 cards · print at 100% (not “fit to page”), margins None</span></> : <span>{picked.length ? 'Nothing to print: every ticket in ' + (picked.length === 1 ? 'this block' : 'these blocks') + ' is sold or void.' : 'No tickets to print yet. Make ticket blocks on the event page first.'}</span>}</div>
   {pages.map((p, i) => (
     <div class="sheet">
@@ -146,5 +147,16 @@ await markPrinted(blocks.map((b) => b.id));
       <div class="cut">Avery 5371 · tear along the perforations; each ticket keeps its stub in the margin. Each code works once at the door.</div>
     </div>
   ))}
-<script>document.querySelectorAll<HTMLButtonElement>('[data-print]').forEach((b) => b.addEventListener('click', () => window.print()));</script>
+<script>
+  document.querySelectorAll<HTMLButtonElement>('[data-print]').forEach((b) => b.addEventListener('click', () => window.print()));
+  // Mark the blocks printed when the print dialog opens (the Print button or Ctrl/⌘+P), once per page view.
+  let marked = false;
+  addEventListener('beforeprint', () => {
+    const blocks = (document.body.dataset.blocks ?? '').split(',').map(Number).filter(Boolean);
+    if (marked || !blocks.length) return;
+    marked = true;
+    fetch('/api/edit', { method: 'POST', headers: { 'content-type': 'application/json' }, keepalive: true,
+      body: JSON.stringify({ action: 'tix-mark-printed', event: Number(document.body.dataset.event), blocks }) }).catch(() => { marked = false; });
+  });
+</script>
 </body></html>
